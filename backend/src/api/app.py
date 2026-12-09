@@ -12,6 +12,7 @@ from threading import Lock
 from uuid import UUID
 
 import psycopg
+from agent.process_graph import ProcessGraph
 from dotenv import load_dotenv
 from fastapi import FastAPI, Request
 from fastapi.responses import JSONResponse, Response
@@ -128,6 +129,10 @@ def create_app(*, repository=None, analyst_client=None, builder=None, generation
         with repo().connect() as connection:
             connection.execute("SELECT id FROM projects LIMIT 0")
         return {"status": "ok"}
+
+    @app.post("/api/v1/process-graphs/validate")
+    def validate_process_graph(graph: ProcessGraph):
+        return {"valid": True, "graph": graph.model_dump(mode="json")}
 
     @app.get("/api/v1/projects")
     def projects():
