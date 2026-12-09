@@ -36,7 +36,7 @@ python3 scripts/download_tlc.py
 docker compose --env-file .env -f infra/docker-compose.yml up --build
 ```
 
-В `.env` укажите `POLZA_API_KEY`; `POLZA_MODEL` по умолчанию — `deepseek/deepseek-v4.1-flash-1017`. Compose использует `POSTGRES_USER`, `POSTGRES_PASSWORD`, `POSTGRES_DB` для внутреннего подключения; `DATABASE_URL` нужен при локальном запуске. Backend применяет Alembic, проходит healthcheck, затем запускается worker. Данные PostgreSQL остаются в именованном volume.
+В `.env` укажите `POLZA_API_KEY`; в примере выбран `POLZA_MODEL=google/gemini-3.8-flash`. Доступность модели и её ответы необходимо проверить через Polza; поддержка изображений и PDF в приложении ещё не реализована. Если переменная модели не задана, используется `deepseek/deepseek-v4.1-flash-1017`. Compose использует `POSTGRES_USER`, `POSTGRES_PASSWORD`, `POSTGRES_DB` для внутреннего подключения; `DATABASE_URL` нужен при локальном запуске. Backend применяет Alembic, проходит healthcheck, затем запускается worker. Данные PostgreSQL остаются в именованном volume.
 
 - Интерфейс: <http://localhost:3000>
 - OpenAPI: <http://localhost:8000/docs>

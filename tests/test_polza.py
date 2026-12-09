@@ -6,9 +6,10 @@ from agent.analyst.models import ChatMessage, Role
 from pipeline_generator.errors import PipelineError
 
 
-def test_polza_supports_dialogue_specification_and_generator():
+def test_polza_supports_dialogue_specification_and_generator(monkeypatch):
     from agent.analyst.polza import PolzaLLMClient
 
+    monkeypatch.delenv("POLZA_MODEL", raising=False)
     requests = []
     responses = [
         json.dumps({"message": "Уточните источник", "is_complete": False}),
@@ -180,6 +181,7 @@ def test_standalone_specification_builder_defaults_to_polza(monkeypatch):
     from agent.analyst.specification_builder import SpecificationBuilder
 
     monkeypatch.setenv("POLZA_API_KEY", "test-key")
+    monkeypatch.delenv("POLZA_MODEL", raising=False)
     builder = SpecificationBuilder()
     try:
         assert isinstance(builder.client, PolzaLLMClient)
