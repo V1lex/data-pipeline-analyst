@@ -26,11 +26,11 @@ def _unique_keys(pairs):
 
 
 def _spark_option_errors(code: str) -> list[str]:
-    """Recognise two known invalid literal Spark options without modifying model code."""
+    """Check Python syntax and known invalid literal Spark options without executing code."""
     try:
         tree = ast.parse(code)
-    except SyntaxError:
-        return []
+    except SyntaxError as error:
+        return [f"Исправь синтаксическую ошибку Python в строке {error.lineno}."]
     errors = set()
     for node in ast.walk(tree):
         if not isinstance(node, ast.Call) or not isinstance(node.func, ast.Attribute):
@@ -91,9 +91,9 @@ class PySparkGenerator:
             if attempt + 1 >= self.max_attempts:
                 raise PipelineError(
                     "LLM_INVALID_RESPONSE",
-                    "Модель повторно вернула неподдерживаемые настройки Spark. Попробуйте сгенерировать код ещё раз.",
+                    "Код повторно не прошёл синтаксическую проверку или проверку настроек Spark. Попробуйте сгенерировать его ещё раз.",
                 )
-            correction = "\nИсправь ошибки настроек Spark и верни полный ответ заново: " + " ".join(
+            correction = "\nИсправь найденные ошибки и верни полный ответ заново: " + " ".join(
                 errors
             )
         raise PipelineError("LLM_INVALID_RESPONSE", "Не удалось сгенерировать код.")

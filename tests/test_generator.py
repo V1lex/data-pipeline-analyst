@@ -191,6 +191,24 @@ def test_generation_retries_known_invalid_spark_encoding_and_save_mode():
     assert "utf-8-sig" in client.calls[1][0]
 
 
+def test_generation_retries_python_syntax_error():
+    client = FakeLlm(
+        completion(response(content="def broken(:\n    pass\n")),
+        completion(response(content="def fixed():\n    pass\n")),
+    )
+    result = PySparkGenerator(client, retry_delay=0).generate(context())
+    assert result.content == "def fixed():\n    pass\n"
+    assert len(client.calls) == 2
+    assert "синтакс" in client.calls[1][0].lower()
+
+
+def test_generation_rejects_repeated_python_syntax_error():
+    bad = completion(response(content="def broken(:\n    pass\n"))
+    with pytest.raises(PipelineError) as error:
+        PySparkGenerator(FakeLlm(bad, bad), retry_delay=0).generate(context())
+    assert error.value.code == "LLM_INVALID_RESPONSE"
+
+
 def test_generation_refuses_repeated_invalid_spark_options():
     bad = 'df.write.mode("error_if_exists").parquet(out)'
     client = FakeLlm(completion(response(content=bad)), completion(response(content=bad)))
