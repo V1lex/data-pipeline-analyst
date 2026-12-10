@@ -278,7 +278,7 @@ class AnalystWorkflow:
         self.client = client
         self.builder = builder
 
-    def send(self, project_id, content, *, file_ids=None):
+    def send(self, project_id, content, *, file_ids=None, documents=()):
         lease, snapshot = self.repository.begin_dialogue(project_id)
         try:
             session = AnalystSession.restore(snapshot, llm_client=self.client)
@@ -286,11 +286,12 @@ class AnalystWorkflow:
             if description is not None:
                 if file_ids:
                     raise PipelineError(
-                        "FILE_INVALID", "Отправьте описание процесса текстом без вложений."
+                        "FILE_INVALID", "Прикрепите PDF или изображение для проверки процесса. Табличные источники отправляйте отдельно."
                     )
-                response = check_process(self.client, description)
+                response = check_process(self.client, description, documents)
                 self.repository.commit_dialogue(
-                    project_id, lease, snapshot, user=content, assistant=response["message"]
+                    project_id, lease, snapshot, user=content, assistant=response["message"],
+                    attachments=[{"filename": document.filename} for document in documents],
                 )
                 return {
                     "mode": "process",

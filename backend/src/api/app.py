@@ -202,13 +202,7 @@ def create_app(*, repository=None, analyst_client=None, builder=None, generation
         source = repo().get_source_file(project_id, file_id)
         return {key: value for key, value in source.items() if key != "content"}
 
-    @app.post("/api/v1/projects/{project_id}/sources", status_code=201)
-    async def upload_source(project_id: UUID, request: Request):
-        from file_data.profile import ProfileError, profile_in_subprocess
-
-        repo().get_project(project_id)
-        max_size = max(1, int(os.getenv("SOURCE_MAX_BYTES", "10485760")))
-        max_files = max(1, int(os.getenv("SOURCE_MAX_FILES", "20")))
+    def bounded_upload(request, max_size):
         try:
             length = int(request.headers.get("content-length", "-1"))
         except ValueError:
@@ -226,7 +220,16 @@ def create_app(*, repository=None, analyst_client=None, builder=None, generation
                 raise PipelineError("FILE_TOO_LARGE", "Размер файла превышает допустимый предел.")
             return message
 
-        bounded_request = Request(request.scope, receive=bounded_receive)
+        return Request(request.scope, receive=bounded_receive)
+
+    @app.post("/api/v1/projects/{project_id}/sources", status_code=201)
+    async def upload_source(project_id: UUID, request: Request):
+        from file_data.profile import ProfileError, profile_in_subprocess
+
+        repo().get_project(project_id)
+        max_size = max(1, int(os.getenv("SOURCE_MAX_BYTES", "10485760")))
+        max_files = max(1, int(os.getenv("SOURCE_MAX_FILES", "20")))
+        bounded_request = bounded_upload(request, max_size)
         async with bounded_request.form(max_files=1, max_fields=4, max_part_size=131072) as form:
             upload = form.get("file")
             if upload is None or not hasattr(upload, "read"):
@@ -261,6 +264,35 @@ def create_app(*, repository=None, analyst_client=None, builder=None, generation
             project_id, filename, content, profile, max_files=max_files, file_id=request_id
         )
         return source_profile(project_id, file_id)
+
+    @app.post("/api/v1/projects/{project_id}/process-documents")
+    async def process_documents(project_id: UUID, request: Request):
+        from agent.process_chat import ProcessDocument, process_description
+
+        max_size = max(1, int(os.getenv("SOURCE_MAX_BYTES", "10485760")))
+        max_files = min(20, max(1, int(os.getenv("SOURCE_MAX_FILES", "20"))))
+        bounded = bounded_upload(request, max_size)
+        documents = []
+        remaining = max_size
+        async with bounded.form(max_files=max_files, max_fields=1, max_part_size=131072) as form:
+            content = form.get("content", "/процесс")
+            if not isinstance(content, str) or len(content) > 30000:
+                raise PipelineError("FILE_INVALID", "Проверьте длину описания процесса.")
+            for upload in form.getlist("file"):
+                if not hasattr(upload, "read"):
+                    raise PipelineError("FILE_INVALID", "Выберите документ или изображение.")
+                data = await upload.read(remaining + 1)
+                remaining -= len(data)
+                if remaining < 0:
+                    raise PipelineError("FILE_TOO_LARGE", "Общий размер вложений превышает лимит.")
+                documents.append(ProcessDocument.from_upload(upload.filename or "", data))
+        if not documents:
+            raise PipelineError("FILE_INVALID", "Прикрепите документ или изображение.")
+        if process_description(content) is None:
+            content = ("/процесс " + content.strip()).strip()
+        return await asyncio.to_thread(
+            model_call, lambda: workflow().send(project_id, content, documents=documents)
+        )
 
     @app.post("/api/v1/projects/{project_id}/messages")
     def send(project_id: UUID, body: MessageRequest):
