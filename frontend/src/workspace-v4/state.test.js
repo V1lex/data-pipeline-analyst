@@ -313,3 +313,32 @@ test('rename during a pending conversation read cannot restore the old title', a
   assert.equal(store.getSnapshot().project.name,'Renamed');
   assert.equal(store.getSnapshot().loadingProject,false);
 });
+
+test('PDF and image attachments submit one process turn without selecting Spark sources', async () => {
+  const calls = [];
+  const project = { id: 'p1', messages: [], specifications: [] };
+  const api = async (path, options) => {
+    calls.push(path);
+    if (path.endsWith('/process-documents')) {
+      assert.equal(options.body.get('content'), '/процесс');
+      assert.deepEqual(options.body.getAll('file').map(file => file.name), ['steps.pdf', 'graph.png']);
+      return { mode: 'process', response: { message: 'Схема проверена' } };
+    }
+    return project;
+  };
+  const store = new WorkspaceController({ api, uuid: () => 'doc' });
+  store.attachFiles([new File(['%PDF-1.7'], 'steps.pdf'), new File(['image'], 'graph.png')]);
+  await store.send();
+  assert.deepEqual(calls, ['/projects', '/projects/p1/process-documents', '/projects/p1']);
+  assert.deepEqual(store.getSnapshot().attachments, []);
+});
+
+test('mixed process documents and table inputs keep attachments for correction', async () => {
+  const calls = [];
+  const store = new WorkspaceController({ api: async path => calls.push(path), uuid: () => 'f' });
+  store.attachFiles([new File(['a'], 'data.csv'), new File(['b'], 'steps.pdf')]);
+  await store.send();
+  assert.deepEqual(calls, []);
+  assert.match(store.getSnapshot().error, /табличные источники отдельно/);
+  assert.equal(store.getSnapshot().attachments.length, 2);
+});

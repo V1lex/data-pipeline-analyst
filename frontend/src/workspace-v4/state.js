@@ -10,6 +10,9 @@ function conversationTitle(content) {
   return (boundary > 20 ? prefix.slice(0, boundary) : prefix).trimEnd() + '…';
 }
 
+const processDocument = file => /\.(pdf|png|jpe?g|webp)$/i.test(file.name);
+const processCommand = /^\/процесс(?:\s|$)/iu;
+
 export function selectWorkspace(state) {
   const snapshot = state.project?.analyst || {};
   const run = state.spec?.verifications?.at(-1);
@@ -51,8 +54,8 @@ export class WorkspaceController {
     if (this.state.busy) return;
     const accepted = [];
     for (const file of files) {
-      if (!/\.(csv|json|jsonl|parquet)$/i.test(file.name) || file.size > 10 * 1024 * 1024) {
-        this._set({ error: 'Поддерживаются CSV, JSON, JSONL и Parquet размером до 10 МБ.' });
+      if ((!processDocument(file) && !/\.(csv|json|jsonl|parquet)$/i.test(file.name)) || file.size > 10 * 1024 * 1024) {
+        this._set({ error: 'Выберите CSV, JSON, JSONL, Parquet, PDF, PNG, JPEG или WebP до 10 МБ.' });
         continue;
       }
       accepted.push({ id: this.uuid(), file, uploadedId: null });
@@ -157,11 +160,18 @@ export class WorkspaceController {
     finally { this._set({ busy: '', pendingMessage: null }); }
   }
   async send() {
-    const content = this.state.text.trim() || (this.state.attachments.length ? 'Проанализируй прикреплённые файлы.' : '');
+    const documents = this.state.attachments.filter(item => processDocument(item.file));
+    const text = this.state.text.trim();
+    const content = documents.length && !processCommand.test(text)
+      ? ('/процесс ' + text).trimEnd()
+      : text || (this.state.attachments.length ? 'Проанализируй прикреплённые файлы.' : '');
     if (!content || this.state.busy || this.state.loadingProject) return null;
     return this._perform('Аналитик отвечает…', async () => {
-      if (this.state.attachments.length && /^\/процесс(?:\s|$)/iu.test(content)) {
-        throw new Error('Отправьте описание процесса текстом без вложений.');
+      if (processCommand.test(content) && documents.length !== this.state.attachments.length) {
+        throw new Error('Отправьте табличные источники отдельно от схемы процесса.');
+      }
+      if (documents.reduce((sum, item) => sum + item.file.size, 0) > 10 * 1024 * 1024) {
+        throw new Error('Общий размер схем в сообщении превышает 10 МБ.');
       }
       this._set({ pendingMessage: { content, attachments: this.state.attachments.map(item => ({ id: item.id, filename: item.file.name })) } });
       let id = this.state.projectId;
@@ -174,7 +184,7 @@ export class WorkspaceController {
         this._remember(id);
         this._set({ projectId: id, project: { ...created, messages: [], specifications: [] }, projects: [created, ...this.state.projects] });
       }
-      if (this.state.attachments.length) {
+      if (!documents.length && this.state.attachments.length) {
         for (const item of this.state.attachments) {
           if (item.uploadedId) continue;
           const body = new FormData(); body.append('file', item.file); body.append('request_id', item.id);
@@ -185,8 +195,16 @@ export class WorkspaceController {
         const ids = [...new Set([...selected.map(item => item.id), ...this.state.attachments.map(item => item.uploadedId)])];
         await this.api(`/projects/${id}/sources/selection`, { method: 'PUT', body: { file_ids: ids } });
       }
-      const attached = this.state.attachments.map(item => ({ id: item.uploadedId, filename: item.file.name }));
-      const turn = await this.api(`/projects/${id}/messages`, { method: 'POST', body: { content, file_ids: attached.map(item => item.id) } });
+      const attached = this.state.attachments.map(item => ({ id: item.uploadedId ?? item.id, filename: item.file.name }));
+      let turn;
+      if (documents.length) {
+        const body = new FormData();
+        body.append('content', content);
+        for (const item of documents) body.append('file', item.file);
+        turn = await this.api(`/projects/${id}/process-documents`, { method: 'POST', body });
+      } else {
+        turn = await this.api(`/projects/${id}/messages`, { method: 'POST', body: { content, file_ids: attached.map(item => item.id) } });
+      }
       // The server acknowledged this turn. A later read failure must never offer
       // the same text as an unsent message and accidentally post it twice.
       const previous = this.state.project;
