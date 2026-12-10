@@ -160,6 +160,9 @@ export class WorkspaceController {
     const content = this.state.text.trim() || (this.state.attachments.length ? 'Проанализируй прикреплённые файлы.' : '');
     if (!content || this.state.busy || this.state.loadingProject) return null;
     return this._perform('Аналитик отвечает…', async () => {
+      if (this.state.attachments.length && /^\/процесс(?:\s|$)/iu.test(content)) {
+        throw new Error('Отправьте описание процесса текстом без вложений.');
+      }
       this._set({ pendingMessage: { content, attachments: this.state.attachments.map(item => ({ id: item.id, filename: item.file.name })) } });
       let id = this.state.projectId;
       if (!id) {
@@ -189,9 +192,14 @@ export class WorkspaceController {
       const previous = this.state.project;
       const messages = [...(previous?.messages || []), { id: `${id}:ack-user:${previous?.messages?.length || 0}`, role: 'user', content, attachments: attached }];
       if (turn.response?.message) messages.push({ id: `${id}:ack-assistant:${messages.length}`, role: 'assistant', content: turn.response.message });
-      ++this.specRead;
-      this._set({ text: '', attachments: [], pendingMessage: null, specId: null, spec: null, generated: null,
-        project: { ...previous, messages, analyst: turn.response ? { ...previous?.analyst, last_response: turn.response, state: turn.state } : previous?.analyst } });
+      const pipelineTurn = turn.mode !== 'process';
+      if (pipelineTurn) ++this.specRead;
+      const analyst = pipelineTurn && turn.response
+        ? { ...previous?.analyst, last_response: turn.response, state: turn.state }
+        : previous?.analyst;
+      this._set({ text: '', attachments: [], pendingMessage: null,
+        ...(pipelineTurn ? { specId: null, spec: null, generated: null } : {}),
+        project: { ...previous, messages, analyst } });
       const project = await this.api(`/projects/${id}`);
       this._set({ project, text: '', pendingMessage: null, projects: this.state.projects.map(item => item.id === id ? { ...item, name: project.name } : item) });
       return project;

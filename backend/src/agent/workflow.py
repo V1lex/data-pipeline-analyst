@@ -8,6 +8,17 @@ from pipeline_generator.errors import PipelineError
 
 from agent.analyst.models import ChatMessage, Role
 from agent.analyst.session import AnalystSession
+from agent.process_chat import check_process, process_description
+
+
+def pipeline_messages(messages):
+    """Keep the persisted turns from the pipeline dialogue in its version context."""
+    process_turn = False
+    for message in messages:
+        if message["role"] == "user":
+            process_turn = process_description(message["content"]) is not None
+        if not process_turn:
+            yield message
 
 
 def file_quality_context(repository, project_id, sources, content):
@@ -271,6 +282,22 @@ class AnalystWorkflow:
         lease, snapshot = self.repository.begin_dialogue(project_id)
         try:
             session = AnalystSession.restore(snapshot, llm_client=self.client)
+            description = process_description(content)
+            if description is not None:
+                if file_ids:
+                    raise PipelineError(
+                        "FILE_INVALID", "Отправьте описание процесса текстом без вложений."
+                    )
+                response = check_process(self.client, description)
+                self.repository.commit_dialogue(
+                    project_id, lease, snapshot, user=content, assistant=response["message"]
+                )
+                return {
+                    "mode": "process",
+                    "response": response,
+                    "state": session.state,
+                    "completeness": session.get_completeness_report().model_dump(mode="json"),
+                }
             sources = self.repository.selected_source_files(project_id)
             by_id = {str(source["id"]): source for source in sources}
             ids = [str(file_id) for file_id in (file_ids or [])]
@@ -334,7 +361,7 @@ class AnalystWorkflow:
             raw.setdefault("version", "1.0.0")
             raw.setdefault("metadata", {"id": "draft", "name": "Draft"})
             approved_spec = PipelineSpecification.model_validate(raw)
-            messages = self.repository.list_messages(project_id)
+            messages = list(pipeline_messages(self.repository.list_messages(project_id)))
             spec = self.builder.build_from_approved_draft(approved_spec, history)
             validate_source_context(spec, sources)
             approved = approved_spec.model_dump(mode="json", by_alias=True)

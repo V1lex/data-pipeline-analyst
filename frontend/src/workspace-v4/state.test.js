@@ -80,6 +80,29 @@ test('first message creates a conversation and displays the persisted answer', a
   assert.equal(store.getSnapshot().pendingMessage, null);
 });
 
+test('process checks preserve the selected pipeline version and draft', async () => {
+  const db = backend();
+  const project = { id: 'p1', name: 'P', messages: [], specifications: [{ id: 's1' }],
+    analyst: { current_draft: { steps: [{ id: 'read' }] }, last_response: { message: 'Уточните источник' } } };
+  db.projects.push(project);
+  db.specs.set('s1', verified());
+  const api = async (path, options) => {
+    if (!path.endsWith('/messages')) return db.api(path, options);
+    const message = 'Схема прошла структурную проверку.';
+    project.messages.push({ role: 'user', content: options.body.content }, { role: 'assistant', content: message });
+    return { mode: 'process', response: { message, valid: true } };
+  };
+  const store = new WorkspaceController({ api, storage: null });
+  await store.selectProject('p1');
+  store.setText('/процесс Получили файл и проверили его');
+  await store.send();
+
+  const state = store.getSnapshot();
+  assert.equal(state.specId, 's1');
+  assert.deepEqual(state.project.analyst, project.analyst);
+  assert.equal(state.project.messages.at(-1).content, 'Схема прошла структурную проверку.');
+});
+
 test('new conversation title shortens a long first message at a word boundary', async () => {
   const db = backend();
   const store = new WorkspaceController({ api: db.api });

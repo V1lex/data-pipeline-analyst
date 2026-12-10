@@ -29,14 +29,15 @@ export default function Conversation({
 }) {
   // Generated content belongs to the parent-provided artifact and action slots.
   const messages = Array.isArray(project?.messages) ? project.messages : [];
-  const questions = (project?.analyst?.last_response?.clarification_questions || []).filter(question =>
-    !String(project?.messages?.findLast(message => message.role === 'assistant')?.content || '').includes(question.question));
+  const analystReply = project?.analyst?.last_response;
+  const questions = (analystReply?.clarification_questions || []).filter(question =>
+    !String(analystReply.message || '').includes(question.question));
   const projectKey = project?.id ?? null;
   const lastMessage = messages.at(-1);
   const lastMessageKey = lastMessage?.id ?? lastMessage?.content ?? null;
-  const lastAssistantIndex = messages.reduce((last, message, index) => (
-    message.role === 'assistant' ? index : last
-  ), -1);
+  const lastAssistantIndex = messages.findLastIndex(message => (
+    message.role === 'assistant' && message.content === analystReply?.message
+  ));
   const empty = messages.length === 0 && !pendingMessage;
   const disabled = Boolean(busy || loading);
   const textareaId = useId();
@@ -241,7 +242,7 @@ export default function Conversation({
             onKeyDown={handleKeyDown}
             onCompositionStart={() => { composingRef.current = true; }}
             onCompositionEnd={() => { composingRef.current = false; }}
-            placeholder={empty ? 'Опишите задачу с данными…' : 'Что изменить в конвейере?'}
+            placeholder={empty ? 'Опишите задачу или введите /процесс для проверки схемы' : 'Что изменить в конвейере?'}
             rows={2}
             maxLength={30000}
             disabled={disabled}
