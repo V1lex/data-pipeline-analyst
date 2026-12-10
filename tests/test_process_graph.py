@@ -40,6 +40,17 @@ def test_process_graph_rejects_cycles():
         )
 
 
+def test_process_graph_rejects_two_initial_states():
+    with pytest.raises(ValueError, match="одно начальное состояние"):
+        ProcessGraph(
+            states=["start_a", "end_a", "start_b", "end_b"],
+            transitions=[
+                ProcessTransition(source="start_a", target="end_a"),
+                ProcessTransition(source="start_b", target="end_b"),
+            ],
+        )
+
+
 def test_process_graph_rejects_unknown_state():
     with pytest.raises(ValueError, match="неизвестн"):
         ProcessGraph(states=["a"], transitions=[ProcessTransition(source="a", target="b")])

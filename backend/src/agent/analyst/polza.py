@@ -30,10 +30,12 @@ class PolzaLLMClient(BaseLLMClient):
             "model": self.model_name,
             "messages": messages,
             "response_format": {"type": "json_object"},
-            "reasoning": {"type": "disabled"},
             "temperature": 0.2,
             "max_tokens": int(os.getenv("LLM_MAX_OUTPUT_TOKENS", "8192")),
         }
+        # Polza's Gemini 3.8 Flash endpoint requires reasoning.
+        if self.model_name != "google/gemini-3.8-flash":
+            payload["reasoning"] = {"type": "disabled"}
         if has_pdf:
             payload["plugins"] = [{"id": "file-parser", "pdf": {"engine": "native"}}]
         try:

@@ -33,7 +33,7 @@ def test_polza_supports_dialogue_specification_and_generator(monkeypatch):
     assert completion.provider == "polza" and completion.finish_reason == "STOP"
     payload = json.loads(requests[0].content)
     assert payload["model"] == "google/gemini-3.8-flash"
-    assert payload["reasoning"] == {"type": "disabled"}
+    assert all("reasoning" not in json.loads(request.content) for request in requests)
     assert payload["messages"][-1] == {"role": "user", "content": "Привет"}
     assert requests[0].url == "https://polza.ai/api/v1/chat/completions"
     assert requests[0].headers["authorization"] == "Bearer test-key"

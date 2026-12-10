@@ -35,7 +35,8 @@ class ProcessGraph(BaseModel):
             successors[transition.source].add(transition.target)
 
         indegree = {state: len(predecessors[state]) for state in self.states}
-        queue = deque(state for state in self.states if not indegree[state])
+        roots = [state for state in self.states if not indegree[state]]
+        queue = deque(roots)
         visited = 0
         while queue:
             state = queue.popleft()
@@ -48,4 +49,6 @@ class ProcessGraph(BaseModel):
             raise ValueError("В схеме обнаружен цикл")
         if any(len(parents) > 1 for parents in predecessors.values()):
             raise ValueError("В схеме обнаружено слияние веток")
+        if len(roots) != 1:
+            raise ValueError("В схеме должно быть одно начальное состояние")
         return self
