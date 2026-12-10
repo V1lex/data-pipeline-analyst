@@ -90,6 +90,26 @@ def test_dialogue_lease_prevents_concurrent_turns_and_persists_atomically(reposi
     repository.abort_dialogue(project, lease)
 
 
+def test_process_graph_upgrade_preserves_old_messages_and_saves_new_graph(empty_schema):
+    from db.migrations import upgrade
+
+    schema = empty_schema.schema
+    upgrade(empty_schema.dsn, schema=schema, revision="20261121_ingestion_rules")
+    project = empty_schema.create_project("Process chat")
+    old_message = empty_schema.add_message(project, "assistant", "Earlier reply")
+    upgrade(empty_schema.dsn, schema=schema)
+
+    token, snapshot = empty_schema.begin_dialogue(project)
+    graph = {"states": ["Start", "Done"], "transitions": [{"source": "Start", "target": "Done"}]}
+    empty_schema.commit_dialogue(
+        project, token, snapshot, user="/процесс", assistant="Start → Done", process_graph=graph
+    )
+    items = empty_schema.list_messages(project)
+    assert items[0]["id"] == old_message and items[0]["process_graph"] is None
+    assert items[1]["process_graph"] is None
+    assert items[2]["process_graph"] == graph
+
+
 def test_unversioned_populated_schema_is_refused_without_data_loss(empty_schema):
     from db.migrations import upgrade
 

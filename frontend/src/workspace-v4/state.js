@@ -209,7 +209,12 @@ export class WorkspaceController {
       // the same text as an unsent message and accidentally post it twice.
       const previous = this.state.project;
       const messages = [...(previous?.messages || []), { id: `${id}:ack-user:${previous?.messages?.length || 0}`, role: 'user', content, attachments: attached }];
-      if (turn.response?.message) messages.push({ id: `${id}:ack-assistant:${messages.length}`, role: 'assistant', content: turn.response.message });
+      if (turn.response?.message) messages.push({
+        id: `${id}:ack-assistant:${messages.length}`,
+        role: 'assistant',
+        content: turn.response.message,
+        ...(turn.mode === 'process' && turn.response.graph ? { process_graph: turn.response.graph } : {}),
+      });
       const pipelineTurn = turn.mode !== 'process';
       if (pipelineTurn) ++this.specRead;
       const analyst = pipelineTurn && turn.response

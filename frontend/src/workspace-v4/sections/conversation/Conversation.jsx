@@ -1,4 +1,5 @@
 import { useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
+import ProcessGraph from '../../../components/ProcessGraph.jsx';
 import { Icon } from '../../icons.jsx';
 import './conversation.css';
 
@@ -166,6 +167,7 @@ export default function Conversation({
                       <div className="pa-conversation__message-body">
                         {isUser && message.attachments?.length > 0 && <div className="pa-conversation__sent-files">{message.attachments.map((file, index) => <span className="pa-conversation__sent-file" key={file.id ?? index}><Icon name="file" size={15}/>{file.filename}</span>)}</div>}
                         <p className="pa-conversation__text">{message.content}</p>
+                        {!isUser && message.process_graph && <ProcessGraph graph={message.process_graph}/>}
                         {!isUser && index === lastAssistantIndex && questions.length > 0 && (
                           <ul className="pa-conversation__questions">
                             {questions.map((question, questionIndex) => (

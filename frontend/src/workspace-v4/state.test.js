@@ -86,11 +86,15 @@ test('process checks preserve the selected pipeline version and draft', async ()
     analyst: { current_draft: { steps: [{ id: 'read' }] }, last_response: { message: 'Уточните источник' } } };
   db.projects.push(project);
   db.specs.set('s1', verified());
+  const graph = { states: ['Файл получен', 'Файл проверен'], transitions: [
+    { source: 'Файл получен', target: 'Файл проверен' },
+  ] };
   const api = async (path, options) => {
     if (!path.endsWith('/messages')) return db.api(path, options);
     const message = 'Схема прошла структурную проверку.';
-    project.messages.push({ role: 'user', content: options.body.content }, { role: 'assistant', content: message });
-    return { mode: 'process', response: { message, valid: true } };
+    project.messages.push({ role: 'user', content: options.body.content },
+      { role: 'assistant', content: message, process_graph: graph });
+    return { mode: 'process', response: { message, valid: true, graph } };
   };
   const store = new WorkspaceController({ api, storage: null });
   await store.selectProject('p1');
@@ -101,6 +105,7 @@ test('process checks preserve the selected pipeline version and draft', async ()
   assert.equal(state.specId, 's1');
   assert.deepEqual(state.project.analyst, project.analyst);
   assert.equal(state.project.messages.at(-1).content, 'Схема прошла структурную проверку.');
+  assert.deepEqual(state.project.messages.at(-1).process_graph, graph);
 });
 
 test('new conversation title shortens a long first message at a word boundary', async () => {

@@ -294,6 +294,7 @@ class AnalystWorkflow:
                 self.repository.commit_dialogue(
                     project_id, lease, snapshot, user=content, assistant=response["message"],
                     attachments=[{"filename": document.filename} for document in documents],
+                    process_graph=response.get("graph"),
                 )
                 return {
                     "mode": "process",

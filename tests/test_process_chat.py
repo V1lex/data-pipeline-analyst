@@ -59,7 +59,13 @@ def test_process_turn_checks_model_graph_and_preserves_pipeline_snapshot(process
     assert process_chat.client.generate_json.call_args.args[1] == "Проверь схему загрузки файла"
     lease, snapshot = process_chat.repository.begin_dialogue.return_value
     process_chat.repository.commit_dialogue.assert_called_once_with(
-        project_id, lease, snapshot, user=command, assistant=turn["response"]["message"], attachments=[]
+        project_id,
+        lease,
+        snapshot,
+        user=command,
+        assistant=turn["response"]["message"],
+        attachments=[],
+        process_graph=turn["response"].get("graph"),
     )
     process_chat.repository.abort_dialogue.assert_called_once_with(project_id, lease)
 

@@ -77,6 +77,26 @@
   word-break: normal;
 }
 
+.pa-process-graph {
+  height: clamp(180px, var(--pa-process-graph-height), min(58vh, 590px));
+  margin-top: 16px;
+  overflow: hidden;
+  border: 1px solid #dce3ed;
+  border-radius: 12px;
+  background: #f8fafc;
+}
+
+.pa-process-graph .react-flow__node {
+  width: 184px;
+  padding: 9px 12px;
+  overflow-wrap: anywhere;
+  font-size: 13px;
+}
+
+.pa-process-graph .react-flow__handle {
+  opacity: 0;
+}
+
 .pa-conversation__questions {
   display: grid;
   gap: 14px;
