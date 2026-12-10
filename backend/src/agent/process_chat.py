@@ -2,8 +2,12 @@
 
 import base64
 import json
+import os
+import subprocess
 from dataclasses import dataclass
 from pathlib import Path
+from tempfile import TemporaryDirectory
+from time import monotonic
 
 from pipeline_generator.errors import PipelineError
 from pydantic import ValidationError
@@ -12,6 +16,8 @@ from agent.process_graph import ProcessGraph
 from agent.process_verification import verify_process
 
 PROCESS_COMMAND = "/процесс"
+PDF_FALLBACK_MAX_PAGES = 20
+PDF_FALLBACK_TIMEOUT = 15
 SYSTEM = (
     "Преобразуй описание процесса в JSON-граф состояний и переходов по схеме ниже. "
     "Сохрани описанные состояния, направления и условия. Не исправляй циклы и слияния, "
@@ -60,6 +66,62 @@ class ProcessDocument:
         return {"type": "image_url", "image_url": {"url": url}}
 
 
+def _render_pdf(data: bytes, max_pages: int, max_bytes: int, deadline: float) -> list[bytes]:
+    with TemporaryDirectory(prefix="process_pdf_") as directory:
+        source = Path(directory) / "document.pdf"
+        source.write_bytes(data)
+        try:
+            subprocess.run(
+                [
+                    "pdftoppm",
+                    "-l", str(max_pages + 1),
+                    "-scale-to", "1800",
+                    "-jpeg", str(source), str(source.parent / "page"),
+                ],
+                stdout=subprocess.DEVNULL,
+                stderr=subprocess.DEVNULL,
+                check=True,
+                timeout=max(0, deadline - monotonic()),
+            )
+        except FileNotFoundError:
+            raise PipelineError(
+                "CONFIGURATION_ERROR", "Для преобразования PDF в изображения нужен poppler-utils."
+            ) from None
+        except (subprocess.CalledProcessError, subprocess.TimeoutExpired):
+            raise PipelineError(
+                "FILE_INVALID", "Не удалось преобразовать PDF. Прикрепите страницы как изображения."
+            ) from None
+        pages = sorted(source.parent.glob("page-*.jpg"), key=lambda page: int(page.stem[5:]))
+        if not pages:
+            raise PipelineError("FILE_INVALID", "В PDF не удалось прочитать ни одной страницы.")
+        if len(pages) > max_pages or sum(page.stat().st_size for page in pages) > max_bytes:
+            raise PipelineError(
+                "FILE_TOO_LARGE",
+                "Страницы PDF превышают лимит резервной обработки. Разбейте PDF на несколько файлов и отправьте их отдельно.",
+            )
+        return [page.read_bytes() for page in pages]
+
+
+def _pdf_as_images(documents) -> list[dict]:
+    remaining_pages = PDF_FALLBACK_MAX_PAGES
+    remaining_bytes = max(1, int(os.getenv("SOURCE_MAX_BYTES", "10485760"))) - sum(
+        len(document.data) for document in documents if document.mime != "application/pdf"
+    )
+    deadline = monotonic() + PDF_FALLBACK_TIMEOUT
+    parts = []
+    for document in documents:
+        if document.mime != "application/pdf":
+            parts.append(document.content_part())
+            continue
+        pages = _render_pdf(document.data, remaining_pages, remaining_bytes, deadline)
+        remaining_pages -= len(pages)
+        remaining_bytes -= sum(map(len, pages))
+        parts.extend(
+            ProcessDocument(document.filename, "image/jpeg", page).content_part() for page in pages
+        )
+    return parts
+
+
 def check_process(client, description: str, documents=()) -> dict:
     if not description and not documents:
         return {
@@ -80,7 +142,15 @@ def check_process(client, description: str, documents=()) -> dict:
             "описание процесса. Если действия и направления переходов невозможно определить, "
             'верни {"unreadable":true}.'
         )
-    raw = client.generate_json(system, prompt)
+    try:
+        raw = client.generate_json(system, prompt)
+    except PipelineError as error:
+        has_pdf = any(document.mime == "application/pdf" for document in documents)
+        provider_rejected_pdf = error.code == "LLM_DOCUMENT_REJECTED"
+        provider_failed = error.code == "LLM_TRANSIENT_ERROR" and "upstream_status" in error.details
+        if not has_pdf or not (provider_rejected_pdf or provider_failed):
+            raise
+        raw = client.generate_json(system, [prompt[0], *_pdf_as_images(documents)])
     try:
         graph = ProcessGraph.model_validate_json(raw)
     except ValidationError as error:

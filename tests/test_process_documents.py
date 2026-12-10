@@ -1,6 +1,7 @@
 import base64
 import json
 from functools import partial
+from pathlib import Path
 from unittest.mock import Mock
 from uuid import uuid4
 
@@ -23,8 +24,11 @@ def document_chat(monkeypatch):
 
     def complete(request):
         requests.append(json.loads(request.content))
+        reply = replies.pop(0)
+        if isinstance(reply, int):
+            return httpx.Response(reply)
         return httpx.Response(200, json={"choices": [{
-            "finish_reason": "stop", "message": {"content": json.dumps(replies.pop(0))},
+            "finish_reason": "stop", "message": {"content": json.dumps(reply)},
         }]})
 
     with httpx.Client(transport=httpx.MockTransport(complete)) as transport:
@@ -107,3 +111,58 @@ def test_unreadable_document_requests_clarification(document_chat):
                            files={"file": ("photo.jpg", bytes.fromhex("ffd8ff") + b"example")})
     assert response.status_code == 200
     assert response.json()["response"]["valid"] is None
+
+
+@pytest.mark.parametrize("status", [400, 502])
+def test_pdf_is_resent_as_ordered_images_when_polza_cannot_process_it(
+    document_chat, monkeypatch, status
+):
+    client, repository, requests, replies = document_chat
+    graph = {"states": ["Start"], "transitions": []}
+    replies.extend([status, graph])
+    pdf = b"%PDF-1.7\nexample"
+    png = bytes.fromhex("89504e470d0a1a0a") + b"example"
+
+    def render(command, **kwargs):
+        assert command[0] == "pdftoppm"
+        assert Path(command[-2]).read_bytes() == pdf
+        prefix = Path(command[-1])
+        prefix.with_name("page-10.jpg").write_bytes(b"second page")
+        prefix.with_name("page-2.jpg").write_bytes(b"first page")
+
+    monkeypatch.setattr("agent.process_chat.subprocess.run", render)
+    monkeypatch.setattr("agent.process_chat.verify_process", lambda graph: {"status": "PROPERTY_HOLDS"})
+    response = client.post(
+        f"/api/v1/projects/{uuid4()}/process-documents",
+        data={"content": "Схема обработки"},
+        files=[("file", ("diagram.pdf", pdf)), ("file", ("photo.png", png))],
+    )
+
+    assert response.status_code == 200
+    assert response.json()["response"]["graph"] == graph
+    assert len(requests) == 2
+    first, second = requests
+    assert first["model"] == second["model"]
+    assert "plugins" in first and "plugins" not in second
+    native_parts = first["messages"][-1]["content"]
+    prompt, page_one, page_two, photo = second["messages"][-1]["content"]
+    assert prompt == native_parts[0] and photo == native_parts[-1]
+    for page, data in zip((page_one, page_two), (b"first page", b"second page"), strict=True):
+        assert page["image_url"]["url"] == "data:image/jpeg;base64," + base64.b64encode(data).decode()
+    assert repository.commit_dialogue.call_args.kwargs["attachments"] == [
+        {"filename": "diagram.pdf"}, {"filename": "photo.png"},
+    ]
+
+
+@pytest.mark.parametrize("status, code", [(402, "LLM_QUOTA_EXCEEDED"), (429, "LLM_RATE_LIMITED")])
+def test_pdf_is_not_resent_when_polza_hits_a_limit(document_chat, status, code):
+    client, repository, requests, replies = document_chat
+    replies.append(status)
+    response = client.post(
+        f"/api/v1/projects/{uuid4()}/process-documents",
+        files={"file": ("diagram.pdf", b"%PDF-1.7\nexample")},
+    )
+
+    assert response.json()["error"]["code"] == code
+    assert len(requests) == 1
+    repository.commit_dialogue.assert_not_called()

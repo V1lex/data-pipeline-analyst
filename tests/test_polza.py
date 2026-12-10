@@ -132,15 +132,15 @@ def test_polza_stops_after_bounded_invalid_responses():
 
 
 @pytest.mark.parametrize(
-    "status, code, retryable",
+    "status, code, retryable, message_fragment",
     [
-        (401, "LLM_AUTH_ERROR", False),
-        (402, "LLM_QUOTA_EXCEEDED", False),
-        (429, "LLM_TRANSIENT_ERROR", True),
-        (500, "LLM_TRANSIENT_ERROR", True),
+        (401, "LLM_AUTH_ERROR", False, "ключ"),
+        (402, "LLM_QUOTA_EXCEEDED", False, "баланс"),
+        (429, "LLM_RATE_LIMITED", True, "HTTP 429"),
+        (500, "LLM_TRANSIENT_ERROR", True, "HTTP 500"),
     ],
 )
-def test_polza_maps_provider_errors_safely(status, code, retryable):
+def test_polza_maps_provider_errors_safely(status, code, retryable, message_fragment):
     from agent.analyst.polza import PolzaLLMClient
 
     client = PolzaLLMClient(
@@ -152,6 +152,7 @@ def test_polza_maps_provider_errors_safely(status, code, retryable):
     with pytest.raises(PipelineError) as exc:
         client.generate_json("system", "prompt")
     assert exc.value.code == code and exc.value.retryable == retryable
+    assert message_fragment in exc.value.message
     assert "secret" not in str(exc.value)
 
 

@@ -1,6 +1,7 @@
 """Polza chat-completions client shared by analyst, builder and generator."""
 
 import json
+import logging
 import os
 
 import httpx
@@ -13,6 +14,7 @@ from agent.analyst.models import AnalystResponse, ChatMessage
 
 DEFAULT_POLZA_MODEL = "google/gemini-3.8-flash"
 DEFAULT_POLZA_DOCUMENT_MODEL = DEFAULT_POLZA_MODEL
+logger = logging.getLogger(__name__)
 
 
 class PolzaLLMClient(BaseLLMClient):
@@ -48,17 +50,27 @@ class PolzaLLMClient(BaseLLMClient):
             raise PipelineError(
                 "LLM_TRANSIENT_ERROR", "Ошибка соединения с Polza AI.", retryable=True
             ) from None
-        if response.status_code == 402:
+        status = response.status_code
+        if response.is_error:
+            logger.warning("Polza HTTP %s, model=%s, pdf=%s", status, self.model_name, has_pdf)
+        if status == 402:
             raise PipelineError("LLM_QUOTA_EXCEEDED", "Проверьте баланс или лимит ключа Polza AI.")
-        if response.status_code in (401, 403):
+        if status in (401, 403):
             raise PipelineError("LLM_AUTH_ERROR", "Polza AI отклонил ключ или доступ.")
-        if response.status_code == 429 or response.status_code >= 500:
+        if status == 429:
             raise PipelineError(
-                "LLM_TRANSIENT_ERROR",
-                "Polza AI временно недоступен или исчерпана квота.",
+                "LLM_RATE_LIMITED",
+                "Polza AI ограничил запросы (HTTP 429). Повторите отправку чуть позже.",
                 retryable=True,
             )
-        if has_pdf and response.status_code in {400, 413, 415, 422}:
+        if status >= 500:
+            raise PipelineError(
+                "LLM_TRANSIENT_ERROR",
+                f"Polza AI вернул серверную ошибку (HTTP {status}). Повторите отправку чуть позже.",
+                retryable=True,
+                details={"upstream_status": status},
+            )
+        if has_pdf and status in {400, 413, 415, 422}:
             raise PipelineError(
                 "LLM_DOCUMENT_REJECTED",
                 "Polza AI отклонил PDF. Проверьте файл и поддержку PDF в POLZA_DOCUMENT_MODEL.",
