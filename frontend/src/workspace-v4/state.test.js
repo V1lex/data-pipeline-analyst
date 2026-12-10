@@ -108,6 +108,28 @@ test('process checks preserve the selected pipeline version and draft', async ()
   assert.deepEqual(state.project.messages.at(-1).process_graph, graph);
 });
 
+test('continuing from a saved process opens the separate dialogue with its first answer', async () => {
+  const source = { id: 'p1', name: 'Процесс', messages: [{ id: 'g1', role: 'assistant', process_graph: {} }], specifications: [] };
+  const pipeline = { id: 'p2', name: 'Процесс · PySpark', messages: [{ role: 'assistant', content: 'Где данные?' }], specifications: [] };
+  const store = new WorkspaceController({ api: async (path, options) => {
+    if (path === '/projects') return [source];
+    if (path === '/projects/p1') return source;
+    if (path === '/projects/p2') return pipeline;
+    assert.equal(path, '/projects/p1/process-graphs/g1/pipeline');
+    assert.equal(options.method, 'POST');
+    return { id: 'p2' };
+  } });
+
+  await store.loadProjects();
+  await store.selectProject('p1');
+  await store.startPipelineFromProcess('g1');
+
+  assert.deepEqual(store.getSnapshot().project, pipeline);
+  assert.deepEqual(store.getSnapshot().projects.map(project => project.id), ['p2', 'p1']);
+  await store.selectProject('p1');
+  assert.deepEqual(store.getSnapshot().project, source);
+});
+
 test('new conversation title shortens a long first message at a word boundary', async () => {
   const db = backend();
   const store = new WorkspaceController({ api: db.api });

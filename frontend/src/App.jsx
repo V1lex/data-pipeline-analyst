@@ -54,8 +54,14 @@ export default function App() {
   async function verify() { if (await store.versionAction('verify')) setDrawer('verification'); }
   async function generate() { if (await store.generate()) setDrawer('files'); }
   async function revisionCreated(spec) { await store.openRevision(spec); setDrawer('schema'); }
+  async function startPipelineFromProcess(messageId) {
+    if (await store.startPipelineFromProcess(messageId)) {
+      setDrawer(null);
+      setNavigationOpen(false);
+    }
+  }
 
-  const titles = { schema:'Схема',files:'Файлы',verification:'Результат проверки' };
+  const titles = { schema:'Конвейер данных',files:'Файлы',verification:'Результат проверки' };
   const inspectorProps = {state,view,onBuild:build,onApprove:() => void store.versionAction('approve'),onVerify:verify,onGenerate:generate,onRevisionCreated:revisionCreated,onOpenVerification:() => openDrawer('verification'),onOpenSchema:() => openDrawer('schema')};
   return <div className={`pa-app${drawer ? ' pa-app--drawer-open' : ''}`}>
     <div className="pa-navigation-host" inert={drawer && narrowDrawer ? true : undefined} aria-hidden={drawer && narrowDrawer ? true : undefined}>
@@ -71,6 +77,7 @@ export default function App() {
         </div>}
       </header>
       <Conversation project={state.project} loading={state.loadingProject} text={state.text} busy={state.busy} pendingMessage={state.pendingMessage} error={drawer ? '' : state.error} attachments={state.attachments} onAttachFiles={files => store.attachFiles(files)} onRemoveAttachment={id => store.removeAttachment(id)} onTextChange={value => store.setText(value)} onSend={event => { event.preventDefault(); void store.send(); }} onDismissError={() => store.dismissError()}
+        onStartPipelineFromProcess={startPipelineFromProcess}
         artifacts={<ContextualArtifacts spec={state.spec} generated={state.generated} onOpenSpecification={() => openDrawer('schema')} onOpenVerification={() => openDrawer('verification')}/>}
         actions={view.canBuild && !state.specId && !drawer ? <button className="pa-context-action" disabled={Boolean(state.busy)} onClick={event => openDrawer('schema',event)}><Icon name="schema" size={18}/>Открыть схему</button> : null}/>
     </main>

@@ -228,6 +228,20 @@ export class WorkspaceController {
       return project;
     });
   }
+  async startPipelineFromProcess(messageId) {
+    const projectId = this.state.projectId;
+    if (!projectId || this.state.loadingProject) return null;
+    const started = await this._perform('Проверяем схему и готовим вопросы…', () =>
+      this.api(`/projects/${projectId}/process-graphs/${messageId}/pipeline`, { method: 'POST' }));
+    if (!started) return null;
+    await this.selectProject(started.id);
+    const project = this.state.project;
+    if (project?.id !== started.id) return null;
+    ++this.projectsRevision;
+    const { id, name, description, created_at } = project;
+    this._set({ projects: [{ id, name, description, created_at }, ...this.state.projects.filter(item => item.id !== id)] });
+    return project;
+  }
   async openRevision(spec) {
     const projectId = this.state.projectId;
     ++this.specRead;

@@ -10,6 +10,7 @@ import pytest
 from agent.analyst.polza import PolzaLLMClient
 from api.app import create_app
 from fastapi.testclient import TestClient
+from pipeline_generator.errors import PipelineError
 
 
 @pytest.fixture
@@ -166,3 +167,58 @@ def test_pdf_is_not_resent_when_polza_hits_a_limit(document_chat, status, code):
     assert response.json()["error"]["code"] == code
     assert len(requests) == 1
     repository.commit_dialogue.assert_not_called()
+
+
+def test_saved_process_opens_a_pipeline_dialogue_and_informs_follow_up(document_chat, monkeypatch):
+    client, repository, requests, replies = document_chat
+    process_id, message_id = uuid4(), uuid4()
+    graph = {"states": ["Файл получен", "Выручка подсчитана"], "transitions": [
+        {"source": "Файл получен", "target": "Выручка подсчитана", "condition": None},
+    ]}
+    repository.get_process_message.return_value = {"name": "Приёмка файла", "process_graph": graph}
+    repository.get_project.side_effect = PipelineError("NOT_FOUND", "Запись не найдена.")
+    repository.create_pipeline_dialogue.side_effect = lambda project_id, *_: project_id
+    repository.selected_source_files.return_value = []
+    monkeypatch.setattr("agent.workflow.verify_process", lambda graph: {"status": "PROPERTY_HOLDS"})
+    replies.extend([
+        {"message": "Какой CSV содержит продажи?", "is_complete": False},
+        {"message": "Уточните правила расчёта.", "is_complete": False},
+    ])
+
+    url = f"/api/v1/projects/{process_id}/process-graphs/{message_id}/pipeline"
+    started = client.post(url)
+    assert started.status_code == 200
+    pipeline_id, name, snapshot, user, assistant = repository.create_pipeline_dialogue.call_args.args
+    assert started.json()["id"] == str(pipeline_id)
+    assert pipeline_id != process_id and name == "Приёмка файла · PySpark"
+    assert "PySpark" in user and assistant == "Какой CSV содержит продажи?"
+    assert snapshot["source_process"] == {"message_id": str(message_id), "graph": graph}
+    assert "Выручка подсчитана" in requests[0]["messages"][0]["content"]
+    repository.get_process_message.assert_called_once_with(process_id, message_id)
+    repository.commit_dialogue.assert_not_called()
+
+    repository.get_project.side_effect = None
+    assert client.post(url).json() == started.json()
+    assert repository.create_pipeline_dialogue.call_count == len(requests) == 1
+
+    repository.begin_dialogue.return_value = (uuid4(), snapshot)
+    reply = client.post(f"/api/v1/projects/{pipeline_id}/messages", json={"content": "Продажи в orders.csv"})
+    assert reply.status_code == 200
+    assert "Выручка подсчитана" in requests[1]["messages"][0]["content"]
+    assert repository.commit_dialogue.call_args.args[2]["source_process"] == snapshot["source_process"]
+
+
+def test_pipeline_dialogue_waits_for_successful_process_verification(document_chat, monkeypatch):
+    client, repository, requests, _ = document_chat
+    repository.get_process_message.return_value = {
+        "name": "Процесс", "process_graph": {"states": ["Начало"], "transitions": []},
+    }
+    repository.get_project.side_effect = PipelineError("NOT_FOUND", "Запись не найдена.")
+    monkeypatch.setattr("agent.workflow.verify_process", lambda graph: {"status": "INFRASTRUCTURE_ERROR"})
+
+    response = client.post(f"/api/v1/projects/{uuid4()}/process-graphs/{uuid4()}/pipeline")
+    assert response.status_code == 409
+    assert response.json()["error"]["code"] == "VERIFICATION_REQUIRED"
+    assert response.json()["error"]["retryable"] is True
+    assert requests == []
+    repository.create_pipeline_dialogue.assert_not_called()

@@ -323,6 +323,11 @@ def create_app(*, repository=None, analyst_client=None, builder=None, generation
     def send(project_id: UUID, body: MessageRequest):
         return model_call(lambda: workflow().send(project_id, body.content, file_ids=body.file_ids))
 
+    @app.post("/api/v1/projects/{project_id}/process-graphs/{message_id}/pipeline")
+    def start_pipeline_from_process(project_id: UUID, message_id: UUID):
+        pipeline_id = model_call(lambda: workflow().start_pipeline_from_process(project_id, message_id))
+        return {"id": pipeline_id}
+
     @app.post("/api/v1/projects/{project_id}/specifications/build", status_code=201)
     def build(project_id: UUID):
         return model_call(lambda: workflow().build(project_id))

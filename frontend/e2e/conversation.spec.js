@@ -92,7 +92,7 @@ test('chat to approved model, real TLC, saved code, reload and version-bound dow
 test('mobile drawer errors stay readable and close restores composer/focus',async({page})=>{
   await page.setViewportSize({width:390,height:844});
   await prepare(page);
-  const dialog=page.getByRole('dialog',{name:'Схема',exact:true});
+  const dialog=page.getByRole('dialog',{name:'Конвейер данных',exact:true});
   await expect(dialog).toBeVisible();
   await page.route('**/api/v1/specifications/*/approve',route=>route.fulfill({status:503,contentType:'application/json',body:JSON.stringify({error:{code:'STORAGE_ERROR',message:'Не удалось согласовать. Повторите запрос.'}})}));
   await dialog.getByRole('button',{name:'Согласовать',exact:true}).click();

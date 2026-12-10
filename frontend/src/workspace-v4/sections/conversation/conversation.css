@@ -97,6 +97,20 @@
   opacity: 0;
 }
 
+.pa-conversation__process {
+  margin-top: 20px;
+}
+
+.pa-conversation__process h2 {
+  margin: 0;
+  font-size: 15px;
+  font-weight: 600;
+}
+
+.pa-conversation__process .pa-button {
+  margin-top: 12px;
+}
+
 .pa-conversation__questions {
   display: grid;
   gap: 14px;

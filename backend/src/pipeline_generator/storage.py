@@ -63,6 +63,23 @@ class PostgresRepository:
                 connection.execute("SELECT * FROM projects WHERE id=%s", (project_id,)).fetchone()
             )
 
+    def create_pipeline_dialogue(
+        self, project_id: UUID, name: str, snapshot: dict, user: str, assistant: str
+    ) -> UUID:
+        with self.connect() as connection:
+            created = connection.execute(
+                "INSERT INTO projects(id,name,analyst_state,state_revision) VALUES (%s,%s,%s,1) "
+                "ON CONFLICT (id) DO NOTHING RETURNING id",
+                (project_id, name, Jsonb(snapshot)),
+            ).fetchone()
+            if created is not None:
+                for role, content in (("user", user), ("assistant", assistant)):
+                    connection.execute(
+                        "INSERT INTO messages(id,project_id,role,content) VALUES (%s,%s,%s,%s)",
+                        (uuid4(), project_id, role, content),
+                    )
+        return project_id
+
     def rename_project(self, project_id: UUID, name: str) -> dict:
         name = name.strip()
         if not name or len(name) > 200:
@@ -259,6 +276,17 @@ class PostgresRepository:
             return connection.execute(
                 "SELECT * FROM messages WHERE project_id=%s ORDER BY created_at,id", (project_id,)
             ).fetchall()
+
+    def get_process_message(self, project_id: UUID, message_id: UUID) -> dict:
+        with self.connect() as connection:
+            return _found(
+                connection.execute(
+                    "SELECT p.name, m.process_graph FROM messages m JOIN projects p ON p.id=m.project_id "
+                    "WHERE m.project_id=%s AND m.id=%s AND m.role='assistant' "
+                    "AND m.process_graph IS NOT NULL",
+                    (project_id, message_id),
+                ).fetchone()
+            )
 
     def create_specification(
         self,
