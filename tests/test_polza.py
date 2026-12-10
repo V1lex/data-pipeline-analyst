@@ -32,7 +32,7 @@ def test_polza_supports_dialogue_specification_and_generator(monkeypatch):
     completion = client.complete("system", "code", {})
     assert completion.provider == "polza" and completion.finish_reason == "STOP"
     payload = json.loads(requests[0].content)
-    assert payload["model"] == "deepseek/deepseek-v4.1-flash-1017"
+    assert payload["model"] == "google/gemini-3.8-flash"
     assert payload["reasoning"] == {"type": "disabled"}
     assert payload["messages"][-1] == {"role": "user", "content": "Привет"}
     assert requests[0].url == "https://polza.ai/api/v1/chat/completions"
@@ -185,6 +185,6 @@ def test_standalone_specification_builder_defaults_to_polza(monkeypatch):
     builder = SpecificationBuilder()
     try:
         assert isinstance(builder.client, PolzaLLMClient)
-        assert builder.client.model_name == "deepseek/deepseek-v4.1-flash-1017"
+        assert builder.client.model_name == "google/gemini-3.8-flash"
     finally:
         builder.client.close()

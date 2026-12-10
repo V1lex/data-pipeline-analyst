@@ -1,5 +1,6 @@
 import base64
 import json
+from functools import partial
 from unittest.mock import Mock
 from uuid import uuid4
 
@@ -11,11 +12,14 @@ from fastapi.testclient import TestClient
 
 
 @pytest.fixture
-def document_chat():
+def document_chat(monkeypatch):
     requests = []
     replies = []
     repository = Mock()
     repository.begin_dialogue.return_value = (uuid4(), {})
+    monkeypatch.setenv("POLZA_API_KEY", "test-key")
+    monkeypatch.delenv("POLZA_MODEL", raising=False)
+    monkeypatch.delenv("POLZA_DOCUMENT_MODEL", raising=False)
 
     def complete(request):
         requests.append(json.loads(request.content))
@@ -24,10 +28,42 @@ def document_chat():
         }]})
 
     with httpx.Client(transport=httpx.MockTransport(complete)) as transport:
-        model = PolzaLLMClient(api_key="test-key", client=transport)
-        app = create_app(repository=repository, analyst_client=model, builder=Mock())
+        monkeypatch.setattr(
+            "agent.analyst.polza.PolzaLLMClient", partial(PolzaLLMClient, client=transport)
+        )
+        app = create_app(repository=repository, builder=Mock())
         with TestClient(app) as client:
             yield client, repository, requests, replies
+
+
+@pytest.mark.parametrize(
+    ("text_model", "document_model"),
+    [(None, None), ("deepseek/deepseek-v4.1-flash-1017", "google/document-model-override")],
+)
+def test_text_and_attachments_use_configured_polza_models(
+    document_chat, monkeypatch, text_model, document_model
+):
+    client, _, requests, replies = document_chat
+    if text_model:
+        monkeypatch.setenv("POLZA_MODEL", text_model)
+    if document_model:
+        monkeypatch.setenv("POLZA_DOCUMENT_MODEL", document_model)
+    graph = {"states": ["Start"], "transitions": []}
+    replies.extend([graph, graph])
+    project_url = f"/api/v1/projects/{uuid4()}"
+    assert client.post(
+        f"{project_url}/messages", json={"content": "/процесс Start"}
+    ).status_code == 200
+    assert client.post(
+        f"{project_url}/process-documents",
+        files={"file": ("diagram.pdf", b"%PDF-1.7\nexample")},
+    ).status_code == 200
+    assert [request["model"] for request in requests] == [
+        text_model or "google/gemini-3.8-flash",
+        document_model or "google/gemini-3.8-flash",
+    ]
+    assert "plugins" not in requests[0]
+    assert requests[1]["plugins"] == [{"id": "file-parser", "pdf": {"engine": "native"}}]
 
 
 def test_process_documents_api_sends_original_bytes_and_validates_reply(document_chat):

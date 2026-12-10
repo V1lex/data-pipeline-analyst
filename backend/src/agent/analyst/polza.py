@@ -11,7 +11,8 @@ from pydantic import ValidationError
 from agent.analyst.llm_client import BaseLLMClient
 from agent.analyst.models import AnalystResponse, ChatMessage
 
-DEFAULT_POLZA_MODEL = "deepseek/deepseek-v4.1-flash-1017"
+DEFAULT_POLZA_MODEL = "google/gemini-3.8-flash"
+DEFAULT_POLZA_DOCUMENT_MODEL = DEFAULT_POLZA_MODEL
 
 
 class PolzaLLMClient(BaseLLMClient):
@@ -19,22 +20,25 @@ class PolzaLLMClient(BaseLLMClient):
         self.api_key = api_key if api_key is not None else os.getenv("POLZA_API_KEY", "")
         if not self.api_key.strip():
             raise ValueError("POLZA_API_KEY is not configured")
-        self.model_name = model_name or os.getenv("POLZA_MODEL", DEFAULT_POLZA_MODEL)
+        self.model_name = model_name or os.getenv("POLZA_MODEL") or DEFAULT_POLZA_MODEL
         self.client = client or httpx.Client(timeout=float(os.getenv("POLZA_TIMEOUT", "60")))
 
-    def _request(self, messages):
+    def _request(self, messages, *, has_pdf=False):
+        payload = {
+            "model": self.model_name,
+            "messages": messages,
+            "response_format": {"type": "json_object"},
+            "reasoning": {"type": "disabled"},
+            "temperature": 0.2,
+            "max_tokens": int(os.getenv("LLM_MAX_OUTPUT_TOKENS", "8192")),
+        }
+        if has_pdf:
+            payload["plugins"] = [{"id": "file-parser", "pdf": {"engine": "native"}}]
         try:
             response = self.client.post(
                 "https://polza.ai/api/v1/chat/completions",
                 headers={"Authorization": f"Bearer {self.api_key}"},
-                json={
-                    "model": self.model_name,
-                    "messages": messages,
-                    "response_format": {"type": "json_object"},
-                    "reasoning": {"type": "disabled"},
-                    "temperature": 0.2,
-                    "max_tokens": int(os.getenv("LLM_MAX_OUTPUT_TOKENS", "8192")),
-                },
+                json=payload,
             )
         except httpx.TimeoutException:
             raise PipelineError(
@@ -53,6 +57,11 @@ class PolzaLLMClient(BaseLLMClient):
                 "LLM_TRANSIENT_ERROR",
                 "Polza AI временно недоступен или исчерпана квота.",
                 retryable=True,
+            )
+        if has_pdf and response.status_code in {400, 413, 415, 422}:
+            raise PipelineError(
+                "LLM_DOCUMENT_REJECTED",
+                "Polza AI отклонил PDF. Проверьте файл и поддержку PDF в POLZA_DOCUMENT_MODEL.",
             )
         if response.is_error:
             raise PipelineError(
@@ -120,8 +129,10 @@ class PolzaLLMClient(BaseLLMClient):
             )
 
     def generate_json(self, system, prompt):
+        has_pdf = isinstance(prompt, list) and any(part.get("type") == "file" for part in prompt)
         text, reason = self._request(
-            [{"role": "system", "content": system}, {"role": "user", "content": prompt}]
+            [{"role": "system", "content": system}, {"role": "user", "content": prompt}],
+            has_pdf=has_pdf,
         )
         self._check_finish(reason)
         return text

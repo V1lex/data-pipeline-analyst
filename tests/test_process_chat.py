@@ -1,10 +1,18 @@
 import json
+import os
+import shutil
+from pathlib import Path
 from unittest.mock import Mock
 from uuid import uuid4
 
 import pytest
 from agent.analyst.session import AnalystSession
+from agent.process_graph import ProcessGraph
+from agent.process_verification import build_process_model, verify_process
 from agent.workflow import AnalystWorkflow, pipeline_messages
+from compiler.formal_check.src.models.models import RunnerOutput, Status
+from compiler.formal_check.src.services import checker
+from compiler.formal_check.tests.test_checker import SUCCESS, message
 from pipeline_generator.errors import PipelineError
 
 
@@ -99,3 +107,41 @@ def test_process_turn_through_chat_api(process_chat):
     assert response.status_code == 200
     assert response.json()["mode"] == "process"
     assert response.json()["response"]["valid"] is True
+
+
+def test_teacher_process_compiles_to_tlc_checks_for_all_three_outcomes(monkeypatch):
+    example = Path(__file__).resolve().parents[1] / "examples/file-ingestion/process-graph.json"
+    graph = ProcessGraph.model_validate_json(example.read_text(encoding="utf-8"))
+    model = build_process_model(graph)
+    assert model["initial"] == {"stage": "S1"}
+    assert {prop["id"] for prop in model["properties"]} == {
+        "NoEarlyDeadlock", "ReachS3", "ReachS6", "ReachS7",
+    }
+
+    def run(*, config_path, **kwargs):
+        if config_path.name in {"safety.cfg", "ReachS7.cfg"}:
+            stdout = SUCCESS
+        else:
+            stage = config_path.stem.removeprefix("Reach")
+            stdout = message(f"Invariant {config_path.stem} is violated.", "2110:1") + message(
+                f'1: <Initial predicate>\nstage = "{stage}"', "2217:4"
+            )
+        return RunnerOutput(stdout=stdout, stderr="", exit_code=0, status=Status.SUCCESS)
+
+    monkeypatch.setattr(checker, "run_tlc", run)
+    assert verify_process(graph) == {
+        "status": "PROPERTY_UNREACHABLE",
+        "engine": "TLC",
+        "unreachable_state": "Ошибка валидации",
+    }
+
+
+def test_real_tlc_checks_teacher_process():
+    root = Path(__file__).resolve().parents[1]
+    if not shutil.which(os.getenv("JAVA_BIN", "java")) or not Path(
+        os.getenv("TLC_JAR_PATH", str(root / "worker/tla2tools.jar"))
+    ).is_file():
+        pytest.skip("Java and the TLC jar are required")
+    example = root / "examples/file-ingestion/process-graph.json"
+    graph = ProcessGraph.model_validate_json(example.read_text(encoding="utf-8"))
+    assert verify_process(graph) == {"status": "PROPERTY_HOLDS", "engine": "TLC"}

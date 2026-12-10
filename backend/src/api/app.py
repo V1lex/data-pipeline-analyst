@@ -69,6 +69,21 @@ def create_app(*, repository=None, analyst_client=None, builder=None, generation
         with provider_lock:
             return cached_providers()
 
+    @lru_cache(maxsize=1)
+    def cached_document_provider():
+        from agent.analyst.polza import DEFAULT_POLZA_DOCUMENT_MODEL, PolzaLLMClient
+
+        model = os.getenv("POLZA_DOCUMENT_MODEL") or DEFAULT_POLZA_DOCUMENT_MODEL
+        text_client, _, _ = cached_providers()
+        if model == text_client.model_name:
+            return text_client
+        try:
+            return PolzaLLMClient(model_name=model)
+        except ValueError:
+            raise PipelineError(
+                "CONFIGURATION_ERROR", "Настройте POLZA_API_KEY и POLZA_DOCUMENT_MODEL."
+            ) from None
+
     class LazyGenerationClient:
         def complete(self, *args, **kwargs):
             return providers()[2].complete(*args, **kwargs)
@@ -76,8 +91,13 @@ def create_app(*, repository=None, analyst_client=None, builder=None, generation
     @asynccontextmanager
     async def lifespan(app):
         yield
-        if cached_providers.cache_info().currsize and analyst_client is None:
-            providers()[0].close()
+        text_client = providers()[0] if cached_providers.cache_info().currsize else None
+        if cached_document_provider.cache_info().currsize:
+            document_client = cached_document_provider()
+            if document_client is not text_client:
+                document_client.close()
+        if text_client is not None and analyst_client is None:
+            text_client.close()
 
     app = FastAPI(title="Data Pipeline Analyst", version="0.2.0", lifespan=lifespan)
 
@@ -118,11 +138,15 @@ def create_app(*, repository=None, analyst_client=None, builder=None, generation
                 retryable=True,
             ) from None
 
-    def workflow():
+    def workflow(*, with_documents=False):
         from agent.workflow import AnalystWorkflow
 
         client, spec_builder, _ = providers()
-        return AnalystWorkflow(repo(), client, spec_builder)
+        document_client = None
+        if with_documents and analyst_client is None:
+            with provider_lock:
+                document_client = cached_document_provider()
+        return AnalystWorkflow(repo(), client, spec_builder, document_client=document_client)
 
     @app.get("/api/v1/health")
     def health():
@@ -291,7 +315,8 @@ def create_app(*, repository=None, analyst_client=None, builder=None, generation
         if process_description(content) is None:
             content = ("/процесс " + content.strip()).strip()
         return await asyncio.to_thread(
-            model_call, lambda: workflow().send(project_id, content, documents=documents)
+            model_call,
+            lambda: workflow(with_documents=True).send(project_id, content, documents=documents),
         )
 
     @app.post("/api/v1/projects/{project_id}/messages")

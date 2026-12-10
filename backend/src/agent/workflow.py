@@ -273,10 +273,11 @@ def validate_pipeline_columns(specification, files):
 
 
 class AnalystWorkflow:
-    def __init__(self, repository, client, builder):
+    def __init__(self, repository, client, builder, *, document_client=None):
         self.repository = repository
         self.client = client
         self.builder = builder
+        self.document_client = document_client if document_client is not None else client
 
     def send(self, project_id, content, *, file_ids=None, documents=()):
         lease, snapshot = self.repository.begin_dialogue(project_id)
@@ -288,7 +289,8 @@ class AnalystWorkflow:
                     raise PipelineError(
                         "FILE_INVALID", "Прикрепите PDF или изображение для проверки процесса. Табличные источники отправляйте отдельно."
                     )
-                response = check_process(self.client, description, documents)
+                client = self.document_client if documents else self.client
+                response = check_process(client, description, documents)
                 self.repository.commit_dialogue(
                     project_id, lease, snapshot, user=content, assistant=response["message"],
                     attachments=[{"filename": document.filename} for document in documents],

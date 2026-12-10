@@ -9,12 +9,15 @@ from pipeline_generator.errors import PipelineError
 from pydantic import ValidationError
 
 from agent.process_graph import ProcessGraph
+from agent.process_verification import verify_process
 
 PROCESS_COMMAND = "/процесс"
 SYSTEM = (
     "Преобразуй описание процесса в JSON-граф состояний и переходов по схеме ниже. "
     "Сохрани описанные состояния, направления и условия. Не исправляй циклы и слияния, "
-    "не добавляй переходы от себя. Верни только JSON.\n"
+    "не добавляй переходы от себя. Первым перечисли начальное состояние. "
+    "Если постановка говорит, что каждый исход просто завершает работу, оставь эти исходы "
+    "конечными состояниями. Не добавляй к ним общий узел завершения. Верни только JSON.\n"
     + json.dumps(ProcessGraph.model_json_schema(), ensure_ascii=False)
 )
 
@@ -103,6 +106,22 @@ def check_process(client, description: str, documents=()) -> dict:
     for transition in graph.transitions:
         condition = f" ({transition.condition})" if transition.condition else ""
         transitions.append(f"{transition.source} → {transition.target}{condition}")
-    lines = ["Схема прошла структурную проверку.", "Состояния — " + ", ".join(graph.states)]
+    verification = verify_process(graph)
+    status = verification["status"]
+    if status == "PROPERTY_HOLDS":
+        verdict = "TLC подтвердил достижимость всех исходов модели. Условия переходов учтены как альтернативы."
+    elif status == "PROPERTY_UNREACHABLE":
+        state = verification.get("unreachable_state", "неизвестный исход")
+        verdict = f"TLC обнаружил недостижимый исход «{state}»."
+    elif status in {"PROPERTY_VIOLATED", "MODEL_INVALID"}:
+        verdict = f"Формальная проверка TLC отклонила модель ({status})."
+    else:
+        verdict = f"Формальная проверка TLC не завершилась ({status})."
+    lines = ["Схема прошла структурную проверку.", verdict, "Состояния — " + ", ".join(graph.states)]
     lines.extend(transitions)
-    return {"message": "\n".join(lines), "valid": True, "graph": graph.model_dump(mode="json")}
+    return {
+        "message": "\n".join(lines),
+        "valid": True,
+        "graph": graph.model_dump(mode="json"),
+        "verification": verification,
+    }
