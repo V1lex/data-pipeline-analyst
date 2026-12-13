@@ -228,7 +228,7 @@ export default function Conversation({
         <form className="pa-conversation__composer" onSubmit={handleSubmit} ref={composerRef}>
           <label className="pa-conversation__attach" title="Прикрепить файлы" aria-label="Прикрепить файлы">
             <Icon name="paperclip" size={21}/>
-            <input type="file" accept=".csv,.json,.jsonl,.parquet" multiple disabled={disabled} onChange={event => { onAttachFiles?.(Array.from(event.target.files || [])); event.target.value = ''; }}/>
+            <input type="file" accept=".csv,.json,.jsonl,.parquet,.pdf,.png,.jpg,.jpeg,.webp,.txt,.md" multiple disabled={disabled} onChange={event => { onAttachFiles?.(Array.from(event.target.files || [])); event.target.value = ''; }}/>
           </label>
           <div className="pa-conversation__input-area">
           {!pendingMessage && attachments.length > 0 && <div className="pa-conversation__attachments" aria-label="Прикреплённые файлы">{attachments.map(item => <span className="pa-conversation__attachment" key={item.id}><span>{item.file.name}</span><button type="button" disabled={disabled} aria-label={`Убрать ${item.file.name}`} onClick={() => onRemoveAttachment?.(item.id)}><Icon name="close" size={15}/></button></span>)}</div>}

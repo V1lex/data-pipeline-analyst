@@ -22,19 +22,23 @@ class PolzaLLMClient(BaseLLMClient):
         self.model_name = model_name or os.getenv("POLZA_MODEL", DEFAULT_POLZA_MODEL)
         self.client = client or httpx.Client(timeout=float(os.getenv("POLZA_TIMEOUT", "60")))
 
-    def _request(self, messages):
+    def _request(self, messages, *, has_pdf=False):
+        payload = {
+            "model": self.model_name,
+            "messages": messages,
+            "response_format": {"type": "json_object"},
+            "temperature": 0.2,
+            "max_tokens": int(os.getenv("LLM_MAX_OUTPUT_TOKENS", "8192")),
+        }
+        if self.model_name != "google/gemini-3.8-flash":
+            payload["reasoning"] = {"type": "disabled"}
+        if has_pdf:
+            payload["plugins"] = [{"id": "file-parser", "pdf": {"engine": "native"}}]
         try:
             response = self.client.post(
                 "https://polza.ai/api/v1/chat/completions",
                 headers={"Authorization": f"Bearer {self.api_key}"},
-                json={
-                    "model": self.model_name,
-                    "messages": messages,
-                    "response_format": {"type": "json_object"},
-                    "reasoning": {"type": "disabled"},
-                    "temperature": 0.2,
-                    "max_tokens": int(os.getenv("LLM_MAX_OUTPUT_TOKENS", "8192")),
-                },
+                json=payload,
             )
         except httpx.TimeoutException:
             raise PipelineError(
@@ -48,11 +52,14 @@ class PolzaLLMClient(BaseLLMClient):
             raise PipelineError("LLM_QUOTA_EXCEEDED", "Проверьте баланс или лимит ключа Polza AI.")
         if response.status_code in (401, 403):
             raise PipelineError("LLM_AUTH_ERROR", "Polza AI отклонил ключ или доступ.")
+        if has_pdf and response.status_code in {400, 413, 415, 422}:
+            raise PipelineError("LLM_DOCUMENT_REJECTED", "Polza AI отклонил PDF.")
         if response.status_code == 429 or response.status_code >= 500:
             raise PipelineError(
                 "LLM_TRANSIENT_ERROR",
                 "Polza AI временно недоступен или исчерпана квота.",
                 retryable=True,
+                details={"upstream_status": response.status_code},
             )
         if response.is_error:
             raise PipelineError(
@@ -120,8 +127,10 @@ class PolzaLLMClient(BaseLLMClient):
             )
 
     def generate_json(self, system, prompt):
+        has_pdf = isinstance(prompt, list) and any(part.get("type") == "file" for part in prompt)
         text, reason = self._request(
-            [{"role": "system", "content": system}, {"role": "user", "content": prompt}]
+            [{"role": "system", "content": system}, {"role": "user", "content": prompt}],
+            has_pdf=has_pdf,
         )
         self._check_finish(reason)
         return text

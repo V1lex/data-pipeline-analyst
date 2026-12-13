@@ -3,6 +3,28 @@ import assert from 'node:assert/strict';
 import { WorkspaceController, selectWorkspace } from './state.js';
 import { File } from 'node:buffer';
 
+test('sends documents in the same conversation without a command', async () => {
+  const project = { id: 'p1', name: 'Test', messages: [], specifications: [] };
+  let documentSent = false;
+  const api = async (path, options = {}) => {
+    if (path === '/projects') return project;
+    if (path === '/projects/p1/documents') {
+      documentSent = true;
+      assert.equal(options.body.get('content'), 'Прочитай схему');
+      assert.equal(options.body.get('file').name, 'diagram.pdf');
+      return { response: { message: 'Прочитал' } };
+    }
+    return project;
+  };
+  const store = new WorkspaceController({ api, uuid: () => 'file-1' });
+  store.attachFiles([new File(['%PDF-1.7'], 'diagram.pdf')]);
+  store.setText('Прочитай схему');
+  await store.send();
+  assert.equal(documentSent, true);
+  assert.equal(store.getSnapshot().attachments.length, 0);
+  assert.equal(store.getSnapshot().error, '');
+});
+
 test('first message uploads attached sources before asking the analyst', async () => {
   const calls = [];
   const project = { id: 'p1', name: 'Test', messages: [], specifications: [] };

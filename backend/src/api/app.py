@@ -2,6 +2,7 @@
 
 import asyncio
 import hashlib
+import json
 import logging
 import os
 import tempfile
@@ -69,6 +70,14 @@ def create_app(*, repository=None, analyst_client=None, builder=None, generation
         with provider_lock:
             return cached_providers()
 
+    @lru_cache(maxsize=1)
+    def document_provider():
+        if analyst_client is not None:
+            return analyst_client
+        from agent.analyst.polza import PolzaLLMClient
+
+        return PolzaLLMClient(model_name=os.getenv("POLZA_DOCUMENT_MODEL") or "google/gemini-3.8-flash")
+
     class LazyGenerationClient:
         def complete(self, *args, **kwargs):
             return providers()[2].complete(*args, **kwargs)
@@ -76,6 +85,8 @@ def create_app(*, repository=None, analyst_client=None, builder=None, generation
     @asynccontextmanager
     async def lifespan(app):
         yield
+        if document_provider.cache_info().currsize and analyst_client is None:
+            document_provider().close()
         if cached_providers.cache_info().currsize and analyst_client is None:
             providers()[0].close()
 
@@ -265,6 +276,53 @@ def create_app(*, repository=None, analyst_client=None, builder=None, generation
     @app.post("/api/v1/projects/{project_id}/messages")
     def send(project_id: UUID, body: MessageRequest):
         return model_call(lambda: workflow().send(project_id, body.content, file_ids=body.file_ids))
+
+    @app.post("/api/v1/projects/{project_id}/documents")
+    async def send_documents(project_id: UUID, request: Request):
+        from agent.chat_documents import ChatDocument
+
+        max_size = max(1, int(os.getenv("SOURCE_MAX_BYTES", "10485760")))
+        max_files = min(20, max(1, int(os.getenv("SOURCE_MAX_FILES", "20"))))
+        received = 0
+        receive = request.receive
+
+        async def bounded_receive():
+            nonlocal received
+            message = await receive()
+            received += len(message.get("body", b""))
+            if received > max_size + 131072:
+                raise PipelineError("FILE_TOO_LARGE", "Общий размер вложений превышает допустимый предел.")
+            return message
+
+        documents = []
+        remaining = max_size
+        bounded = Request(request.scope, receive=bounded_receive)
+        async with bounded.form(max_files=max_files, max_fields=2, max_part_size=131072) as form:
+            content = form.get("content", "Проанализируй прикреплённые файлы.")
+            if not isinstance(content, str) or not content.strip() or len(content) > 30000:
+                raise PipelineError("FILE_INVALID", "Проверьте длину сообщения.")
+            try:
+                file_ids = json.loads(form.get("file_ids", "[]"))
+                if not isinstance(file_ids, list) or not all(isinstance(item, str) for item in file_ids):
+                    raise ValueError
+            except (TypeError, ValueError):
+                raise PipelineError("FILE_INVALID", "Некорректный список табличных файлов.") from None
+            for upload in form.getlist("file"):
+                if not hasattr(upload, "read"):
+                    raise PipelineError("FILE_INVALID", "Выберите файл для загрузки.")
+                data = await upload.read(remaining + 1)
+                remaining -= len(data)
+                if remaining < 0:
+                    raise PipelineError("FILE_TOO_LARGE", "Общий размер вложений превышает допустимый предел.")
+                documents.append(ChatDocument.from_upload(str(upload.filename or ""), data))
+        if not documents:
+            raise PipelineError("FILE_INVALID", "Выберите документ для загрузки.")
+        doc_client = document_provider() if any(doc.mime != "text/plain" for doc in documents) else None
+        return await asyncio.to_thread(
+            lambda: model_call(lambda: workflow().send(
+                project_id, content, file_ids=file_ids, documents=documents, document_client=doc_client
+            ))
+        )
 
     @app.post("/api/v1/projects/{project_id}/specifications/build", status_code=201)
     def build(project_id: UUID):
