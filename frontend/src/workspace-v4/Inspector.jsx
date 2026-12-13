@@ -1,17 +1,18 @@
 import { useEffect, useRef, useState } from 'react';
 import PipelineGraph from '../components/PipelineGraph.jsx';
+import ProcessGraph from '../components/ProcessGraph.jsx';
 import { artifactUrl, request } from '../api/client.js';
 import { Icon } from './icons.jsx';
 
 const names = { DRAFT: 'На согласовании', APPROVED: 'Согласована', QUEUED: 'В очереди', RUNNING: 'Проверяется', PROPERTY_HOLDS: 'Модель проверена', PROPERTY_VIOLATED: 'Найдено нарушение', PROPERTY_UNREACHABLE: 'Состояние недостижимо', MODEL_INVALID: 'Нужно исправить модель', TIMEOUT: 'Проверка не завершилась вовремя', INFRASTRUCTURE_ERROR: 'Проверка недоступна', STATE_LIMIT_REACHED: 'Достигнут лимит состояний' };
 export const statusLabel = status => names[status] || status || '';
 
-function ExpandedGraph({ specification, onClose }) {
+function ExpandedGraph({ specification, process, onClose }) {
   const ref = useRef(null);
   useEffect(() => { ref.current?.showModal(); }, []);
-  return <dialog className="pa-graph-dialog" ref={ref} aria-label="Схема конвейера" onClose={onClose}>
-    <header className="pa-graph-dialog__header"><div><h2>Схема конвейера</h2><p>Перемещайте схему и меняйте масштаб кнопками или колесом мыши</p></div><button type="button" className="pa-graph-dialog__close" onClick={() => ref.current?.close()} aria-label="Закрыть схему"><Icon name="close" size={22}/></button></header>
-    <div className="pa-graph pa-graph--expanded"><PipelineGraph specification={specification} expanded/></div>
+  return <dialog className="pa-graph-dialog" ref={ref} aria-label={process ? 'Схема процесса' : 'Схема конвейера'} onClose={onClose}>
+    <header className="pa-graph-dialog__header"><div><h2>{process ? 'Схема процесса' : 'Схема конвейера'}</h2><p>Перемещайте схему и меняйте масштаб кнопками или колесом мыши</p></div><button type="button" className="pa-graph-dialog__close" onClick={() => ref.current?.close()} aria-label="Закрыть схему"><Icon name="close" size={22}/></button></header>
+    <div className="pa-graph pa-graph--expanded">{process ? <ProcessGraph graph={process} expanded/> : <PipelineGraph specification={specification} expanded/>}</div>
   </dialog>;
 }
 
@@ -25,14 +26,17 @@ export function SchemaPanel({ state, view, onBuild, onApprove, onVerify, onOpenV
   const [tab, setTab] = useState('graph');
   const [expanded, setExpanded] = useState(false);
   const disabled = Boolean(state.busy || state.loadingSpec);
+  const process = !state.specId && view.snapshot.process_graph;
+  const verification = view.snapshot.process_verification;
   return <div className="pa-inspector">
     {state.spec?.status === 'DRAFT' && <p className="pa-inspector-muted">Это план обработки, а не готовый результат. Проверьте его и согласуйте, чтобы запустить проверку модели.</p>}
     <div className="pa-inspector-tabs" role="tablist" aria-label="Представление спецификации">
       <button type="button" role="tab" aria-selected={tab === 'graph'} onClick={() => setTab('graph')}>Схема</button>
       <button type="button" role="tab" aria-selected={tab === 'json'} onClick={() => setTab('json')}>Спецификация</button>
     </div>
-    {state.loadingSpec ? <p role="status">Открываем спецификацию…</p> : tab === 'graph' ? <><div className="pa-graph"><PipelineGraph specification={view.pipeline}/></div>{view.pipeline && <button className="pa-graph-expand" type="button" onClick={() => setExpanded(true)}><Icon name="expand" size={17}/>На весь экран</button>}{expanded && <ExpandedGraph specification={view.pipeline} onClose={() => setExpanded(false)}/>}</> : <div className="pa-specification-json"><pre>{JSON.stringify(view.pipeline || state.spec?.spec_json || {}, null, 2)}</pre></div>}
-    {!state.specId && !view.pipeline && <p className="pa-inspector-muted">Схема появится, когда уточним требования в диалоге.</p>}
+    {state.loadingSpec ? <p role="status">Открываем спецификацию…</p> : tab === 'graph' ? process ? <><ProcessGraph graph={process}/><button className="pa-graph-expand" type="button" onClick={() => setExpanded(true)}><Icon name="expand" size={17}/>На весь экран</button><p className="pa-inspector-muted">{statusLabel(verification?.status)}. Условия учтены как альтернативные переходы.</p></> : <><div className="pa-graph"><PipelineGraph specification={view.pipeline}/></div>{view.pipeline && <button className="pa-graph-expand" type="button" onClick={() => setExpanded(true)}><Icon name="expand" size={17}/>На весь экран</button>}</> : <div className="pa-specification-json"><pre>{JSON.stringify(process || view.pipeline || state.spec?.spec_json || {}, null, 2)}</pre></div>}
+    {expanded && <ExpandedGraph process={process} specification={view.pipeline} onClose={() => setExpanded(false)}/>}
+    {!state.specId && !view.pipeline && !process && <p className="pa-inspector-muted">Схема появится, когда уточним требования в диалоге.</p>}
     {state.spec && <p className="pa-inspector-muted">{statusLabel(state.spec.status)}</p>}
     <div className="pa-inspector-actions">
       {view.canBuild && !state.specId && <button className={state.spec ? 'pa-button' : 'pa-button pa-button--primary'} onClick={onBuild} disabled={disabled}>{state.spec ? 'Новая спецификация' : 'Подготовить к проверке'}</button>}

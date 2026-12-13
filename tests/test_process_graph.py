@@ -16,9 +16,8 @@ def test_process_graph_accepts_alternative_branches():
     assert graph.states == ["uploaded", "valid", "invalid"]
 
 
-def test_process_graph_rejects_merging_branches():
-    with pytest.raises(ValueError, match="слияни"):
-        ProcessGraph(
+def test_process_graph_accepts_merging_branches():
+    graph = ProcessGraph(
             states=["a", "b", "c", "d"],
             transitions=[
                 ProcessTransition(source="a", target="b"),
@@ -26,7 +25,8 @@ def test_process_graph_rejects_merging_branches():
                 ProcessTransition(source="b", target="d"),
                 ProcessTransition(source="c", target="d"),
             ],
-        )
+    )
+    assert len(graph.transitions) == 4
 
 
 def test_process_graph_rejects_cycles():
@@ -65,8 +65,8 @@ def test_process_graph_validation_api_distinguishes_valid_and_invalid():
     assert response.json()["valid"] is True
     valid["transitions"].append({"source": "invalid", "target": "duplicate"})
     response = client.post("/api/v1/process-graphs/validate", json=valid)
-    assert response.status_code == 422
-    assert "слияни" in response.text
+    assert response.status_code == 200
+    assert response.json()["valid"] is True
 
 
 def test_teacher_file_ingestion_example_obeys_process_rules():

@@ -43,6 +43,7 @@ class ClarificationQuestion(BaseModel):
 
 
 class AnalystResponse(BaseModel):
+    process_graph: dict[str, Any] | None = Field(default=None, description="Граф процесса со states и transitions, если пользователь описал процесс")
     parameter_updates: list[DraftParameter] = Field(
         default_factory=list,
         description="Типизированные изменения параметров. Явный ответ пользователя: user_explicit; новое предложение: agent_suggestion. Сохраняй step_id, field_name и текущую revision.",

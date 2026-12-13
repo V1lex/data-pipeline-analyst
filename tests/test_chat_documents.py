@@ -55,6 +55,33 @@ def test_pdf_attachment_reaches_vision_then_analyst():
     assert any("Проверка документа" in message.content for message in messages)
 
 
+def test_process_pdf_produces_graph_in_same_chat(monkeypatch):
+    repository, analyst = Mock(), Mock()
+    repository.begin_dialogue.return_value = (uuid4(), {})
+    repository.selected_source_files.return_value = []
+    analyst.generate_json.return_value = '{"content":"Файл: если новый — загрузить, иначе завершить."}'
+    analyst.generate_response.return_value = AnalystResponse(
+        message="Построил схему.", is_complete=False,
+        process_graph={"states": ["Проверка", "Загрузка", "Конец"], "transitions": [
+            {"source": "Проверка", "target": "Загрузка", "condition": "новый"},
+            {"source": "Проверка", "target": "Конец", "condition": "уже загружен"},
+            {"source": "Загрузка", "target": "Конец"},
+        ]},
+    )
+    monkeypatch.setattr("agent.process_verification.verify_process", lambda graph: {"status": "PROPERTY_HOLDS", "engine": "TLC"})
+    project_id = uuid4()
+    with TestClient(create_app(repository=repository, analyst_client=analyst, builder=Mock())) as client:
+        response = client.post(
+            f"/api/v1/projects/{project_id}/documents",
+            data={"content": "Проанализируй файл"},
+            files={"file": ("scheme.pdf", b"%PDF-1.7 data", "application/pdf")},
+        )
+    assert response.status_code == 200
+    assert response.json()["response"]["process_graph"]["states"][0] == "Проверка"
+    assert repository.commit_dialogue.call_args.args[0] == project_id
+    assert repository.commit_dialogue.call_args.args[2]["process_verification"]["status"] == "PROPERTY_HOLDS"
+
+
 def test_invalid_document_is_rejected():
     import pytest
     from agent.chat_documents import ChatDocument

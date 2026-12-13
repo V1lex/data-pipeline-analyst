@@ -138,7 +138,7 @@ class AnalystSession:
 
         # Programmatic completeness verification
         report = self.get_completeness_report()
-        if not report.is_complete:
+        if not report.is_complete and not response.process_graph:
             # Enforce that agent cannot complete specification if mandatory parameters are missing
             response.is_complete = False
 

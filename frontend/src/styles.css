@@ -6,6 +6,11 @@
 
 .pa-drawer-error{margin:16px 0 20px;padding:13px 15px;border:1px solid #e2d1c8;border-radius:10px;background:#faf2ed;color:#814d3c;font-size:13px;line-height:1.7}.pa-drawer-error p{white-space:pre-wrap;overflow-wrap:anywhere;margin:0 0 6px}.pa-drawer-error button{color:inherit}
 
+.pa-process-graph { height: min(60vh, 590px); margin-top: 16px; overflow: hidden; border: 1px solid var(--pa-line); border-radius: 12px; background: #f8fafc; }
+.pa-process-graph .react-flow__node { width: 184px; padding: 9px 12px; overflow-wrap: anywhere; font-size: 13px; }
+.pa-process-graph .react-flow__handle { opacity: 0; }
+.pa-graph--expanded > .pa-process-graph { height: 100%; margin: 0; border: 0; }
+
 .pa-result-table { overflow: auto; max-width: 100%; margin: 12px 0; }
 .pa-result-table table { border-collapse: collapse; width: 100%; font-size: 0.9rem; }
 .pa-result-table th, .pa-result-table td { padding: 8px 10px; text-align: left; border-bottom: 1px solid #deded8; white-space: nowrap; }
