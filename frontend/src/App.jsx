@@ -64,7 +64,7 @@ export default function App() {
     <main className="pa-main" inert={modal ? true : undefined} aria-hidden={modal ? true : undefined}>
       <header className="pa-topbar">
         <button className="pa-icon-button pa-menu-button" onClick={() => { setDrawer(null); setNavigationOpen(true); }} aria-label="Открыть историю диалогов" aria-expanded={navigationOpen}><Icon name="menu"/></button>
-        <div className="pa-conversation-title">{state.project?.name || (state.loadingProject ? 'Открываем диалог…' : 'Pipeline')}</div>
+        <div className="pa-conversation-title">{state.project?.name || (state.loadingProject ? 'Открываем диалог…' : '')}</div>
         {state.project && <div className="pa-header-actions">
           <button className={`pa-header-action${drawer === 'schema' ? ' is-active' : ''}`} onClick={event => openDrawer('schema',event)} aria-expanded={drawer === 'schema'}><Icon name="schema"/><span>Схема</span></button>
           <button className={`pa-header-action${drawer === 'files' ? ' is-active' : ''}`} onClick={event => openDrawer('files',event)} aria-expanded={drawer === 'files'}><Icon name="file"/><span>Файлы</span></button>

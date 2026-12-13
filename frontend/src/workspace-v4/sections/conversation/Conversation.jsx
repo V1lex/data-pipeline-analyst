@@ -242,7 +242,7 @@ export default function Conversation({
             onCompositionStart={() => { composingRef.current = true; }}
             onCompositionEnd={() => { composingRef.current = false; }}
             placeholder={empty ? 'Опишите задачу с данными…' : 'Что изменить в конвейере?'}
-            rows={2}
+            rows={1}
             maxLength={30000}
             disabled={disabled}
           />
