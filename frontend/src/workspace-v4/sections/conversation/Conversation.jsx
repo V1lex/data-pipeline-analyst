@@ -4,6 +4,11 @@ import './conversation.css';
 
 function resizeTextarea(element) {
   if (!element) return;
+  if (!element.value) {
+    element.style.height = '42px';
+    element.style.overflowY = 'hidden';
+    return;
+  }
   element.style.height = 'auto';
   const height = element.scrollHeight;
   element.style.height = `${Math.min(height, 200)}px`;
