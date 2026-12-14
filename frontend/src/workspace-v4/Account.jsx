@@ -35,6 +35,7 @@ export function SignIn({ onSignedIn }) {
   const [name, setName] = useState('');
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
+  const [showPassword, setShowPassword] = useState(false);
   const [error, setError] = useState('');
   const [notice, setNotice] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -63,12 +64,12 @@ export function SignIn({ onSignedIn }) {
     setSwitching(true);
     const reduced = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
     switchTimer.current = window.setTimeout(() => {
-      setRegister(value => !value); setError(''); setNotice(false); setPassword(''); setSwitching(false);
+      setRegister(value => !value); setError(''); setNotice(false); setPassword(''); setShowPassword(false); setSwitching(false);
     }, reduced ? 0 : 140);
   }
 
   return <main className="pa-account-screen">
-    <div className="pa-account-brand"><Icon name="wave" size={29}/><span>Pipeline</span></div>
+    <div className="pa-account-brand"><span>Pipeline</span></div>
     <dialog ref={authDialog} className={`pa-account-dialog pa-auth-dialog${leaving ? ' is-closing' : ''}`} aria-labelledby="auth-title" onCancel={event => event.preventDefault()}>
     <section key={register ? 'register' : 'login'} className={`pa-auth-view${switching ? ' is-switching' : ''}`}>
       <h1 id="auth-title">{register ? 'Создать аккаунт' : 'Войти в аккаунт'}</h1>
@@ -76,7 +77,7 @@ export function SignIn({ onSignedIn }) {
       <form className="pa-account-form" onSubmit={submit}>
         {register && <label>Отображаемое имя<input autoComplete="name" value={name} onChange={e => setName(e.target.value)} required maxLength={80}/></label>}
         <label>Электронная почта<input type="email" autoComplete="email" value={email} onChange={e => setEmail(e.target.value)} required maxLength={254}/></label>
-        <label>Пароль<input type="password" autoComplete={register ? 'new-password' : 'current-password'} value={password} onChange={e => setPassword(e.target.value)} required maxLength={128} minLength={register ? 12 : undefined}/></label>
+        <label>Пароль<span className="pa-account-password"><input type={showPassword ? 'text' : 'password'} autoComplete={register ? 'new-password' : 'current-password'} value={password} onChange={e => setPassword(e.target.value)} required maxLength={128} minLength={register ? 12 : undefined}/><button type="button" className="pa-account-password__toggle" aria-label={showPassword ? 'Скрыть пароль' : 'Показать пароль'} aria-pressed={showPassword} onClick={() => setShowPassword(value => !value)}><Icon name={showPassword ? 'eye-off' : 'eye'} size={20}/></button></span></label>
         {register && <><p className="pa-account-hint">Не менее 12 символов: хотя бы одна буква и одна цифра.</p><p className="pa-account-warning">Запишите пароль в надёжное место: восстановление пока недоступно.</p></>}
         {error && <p className="pa-account-error" role="alert">{error}</p>}
         <button className="pa-account-primary" disabled={busy} type="submit">{busy ? 'Подождите…' : register ? 'Зарегистрироваться' : 'Войти'}</button>

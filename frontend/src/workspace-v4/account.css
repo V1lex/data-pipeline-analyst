@@ -8,6 +8,10 @@
 .pa-account-form label { display: grid; gap: 7px; color: var(--pa-text); font-size: 14px; font-weight: 500; }
 .pa-account-form input { width: 100%; min-width: 0; min-height: 44px; padding: 10px 12px; border: 1px solid #d5d3cb; border-radius: 9px; color: var(--pa-text); background: white; font-size: 16px; }
 .pa-account-form input:focus-visible { outline: 2px solid #8b897d; outline-offset: 1px; }
+.pa-account-password { position: relative; display: block; }
+.pa-account-password input { padding-right: 52px; }
+.pa-account-password__toggle { position: absolute; top: 50%; right: 4px; display: grid; place-items: center; width: 40px; height: 36px; padding: 0; border: 0; border-radius: 8px; color: #77756c; background: transparent; transform: translateY(-50%); }
+.pa-account-password__toggle:hover { background: #f1f0eb; color: var(--pa-text); }
 .pa-account-hint,.pa-account-warning,.pa-account-notice,.pa-account-error { margin: 0; font-size: 13px; line-height: 1.5; }
 .pa-account-hint { color: var(--pa-muted); margin-top: -8px; }
 .pa-account-warning,.pa-account-notice { padding: 12px; border-radius: 9px; background: #f3f1e9; color: #5e594a; }

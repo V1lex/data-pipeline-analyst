@@ -5,6 +5,8 @@ const shapes = {
   expand: <path d="M8 4H4v4M16 4h4v4M4 16v4h4M20 16v4h-4"/>,
   menu: <path d="M4 6h16M4 12h16M4 18h16"/>,
   close: <path d="m6 6 12 12M18 6 6 18"/>,
+  eye: <><path d="M2 12s3.5-6 10-6 10 6 10 6-3.5 6-10 6S2 12 2 12Z"/><circle cx="12" cy="12" r="3"/></>,
+  'eye-off': <><path d="M3 3l18 18M10.6 6.1A12 12 0 0 1 12 6c6.5 0 10 6 10 6a16 16 0 0 1-3.2 3.6M6.3 6.4A16.5 16.5 0 0 0 2 12s3.5 6 10 6a11 11 0 0 0 4-.7"/><path d="M10 10a3 3 0 0 0 4 4"/></>,
   schema: <><rect x="9" y="2" width="6" height="5" rx="1"/><path d="M12 7v5M5 17v-5h14v5"/><rect x="2" y="17" width="6" height="5" rx="1"/><rect x="16" y="17" width="6" height="5" rx="1"/></>,
   file: <><path d="M14 3H6a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V9z"/><path d="M14 3v6h6M8 13h8M8 17h6"/></>,
   download: <path d="M12 3v12m-5-5 5 5 5-5M5 19v2h14v-2"/>,

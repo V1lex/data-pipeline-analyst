@@ -290,7 +290,6 @@ export default function Navigation({
       <div className="pa-navigation__panel" ref={panelRef} tabIndex={-1}>
         <div className="pa-navigation__header">
           <div className="pa-navigation__brand" id={labelId}>
-            <Icon name="wave" size={29} />
             <span>Pipeline</span>
           </div>
           <button
