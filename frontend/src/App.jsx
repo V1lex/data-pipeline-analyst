@@ -20,7 +20,7 @@ function useMedia(query) {
   return matches;
 }
 
-function Workspace({ user, onUpdated, onLogout }) {
+function Workspace({ user, onUpdated, onLogout, onSignedOut }) {
   const [store] = useState(() => new WorkspaceController({ storage: window.localStorage }));
   const state = useSyncExternalStore(store.subscribe,store.getSnapshot);
   const view = selectWorkspace(state);
@@ -85,7 +85,7 @@ function Workspace({ user, onUpdated, onLogout }) {
       {drawer === 'verification' && <VerificationPanel {...inspectorProps}/>}
       {drawer === 'files' && <FilesPanel key={state.specId || 'draft'} {...inspectorProps} onSourcesChanged={id => store.refreshProjectSnapshot(id)}/>}
     </ContextDrawer>
-    {accountOpen && <AccountSettings user={user} onClose={() => setAccountOpen(false)} onUpdated={onUpdated} onLogout={onLogout}/>}
+    {accountOpen && <AccountSettings user={user} onClose={() => setAccountOpen(false)} onUpdated={onUpdated} onLogout={onLogout} onSignedOut={onSignedOut}/>}
   </div>;
 }
 
@@ -105,5 +105,5 @@ export default function App() {
   if (error) return <main className="pa-account-screen"><section className="pa-account-card"><p role="alert">{error}</p><button className="pa-account-primary" onClick={() => { setError(''); setAttempt(value => value + 1); }}>Повторить</button></section></main>;
   if (user === undefined) return <main className="pa-account-screen" role="status">Проверяем вход…</main>;
   if (user === null) return <SignIn onSignedIn={setUser}/>;
-  return <Workspace user={user} onUpdated={setUser} onLogout={async () => { await request('/auth/logout', { method: 'POST' }); setUser(null); }}/>;
+  return <Workspace user={user} onUpdated={setUser} onLogout={() => request('/auth/logout', { method: 'POST' })} onSignedOut={() => setUser(null)}/>;
 }
