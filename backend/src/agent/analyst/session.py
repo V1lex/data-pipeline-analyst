@@ -134,6 +134,9 @@ class AnalystSession:
         self._reconcile_parameters(response)
         self._register_llm_suggestions(response)
         self._apply_agreed_parameters()
+        from agent.analyst.filter_normalization import normalize_filter_conditions
+
+        normalize_filter_conditions(self.current_draft)
         response.draft = copy.deepcopy(self.current_draft) if self.current_draft else None
 
         # Programmatic completeness verification

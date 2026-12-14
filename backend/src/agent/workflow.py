@@ -304,6 +304,16 @@ class AnalystWorkflow:
             from agent.analyst.message_safety import prepare_analyst_message
 
             response.message = prepare_analyst_message(response.message)
+            if (
+                not response.process_graph
+                and session.current_draft
+                and not session.get_completeness_report().is_complete
+                and not response.clarification_questions
+            ):
+                response.message = (
+                    "Не удалось подготовить корректную спецификацию по ответу модели. "
+                    "Попробуйте повторить запрос или уточнить требования; код пока не создан."
+                )
             session.history[-1].content = response.message
             updated = session.snapshot()
             if response.process_graph is not None:

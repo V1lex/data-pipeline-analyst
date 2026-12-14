@@ -25,16 +25,18 @@ export function selectWorkspace(state) {
 }
 
 export class WorkspaceController {
-  constructor({ api = request, storage = null, uuid = () => globalThis.crypto.randomUUID() } = {}) {
+  constructor({ api = request, storage = null, uuid = () => globalThis.crypto.randomUUID(), wait = ms => new Promise(resolve => setTimeout(resolve, ms)) } = {}) {
     this.api = api;
     this.storage = storage;
     this.uuid = uuid;
+    this.wait = wait;
     this.listeners = new Set();
     this.projectRead = 0;
     this.projectsRevision = 0;
     this.deletedProjectIds = new Set();
     this.specRead = 0;
     this.generationIds = new Map();
+    this.pendingCodeProjects = new Set();
     this.state = {
       projects: [], projectId: null, project: null, specId: null, spec: null,
       text: '', busy: '', error: '', pendingMessage: null, generated: null, attachments: [],
@@ -124,6 +126,7 @@ export class WorkspaceController {
       await this.api(`/projects/${id}`, { method: 'DELETE' });
       ++this.projectsRevision;
       this.deletedProjectIds.add(id);
+      this.pendingCodeProjects.delete(id);
       const patch = { projects: this.state.projects.filter(project => project.id !== id) };
       if (this.state.projectId === id) {
         ++this.projectRead;
@@ -210,8 +213,50 @@ export class WorkspaceController {
         project: { ...previous, messages, analyst: turn.response ? { ...previous?.analyst, last_response: turn.response, state: turn.state } : previous?.analyst } });
       const project = await this.api(`/projects/${id}`);
       this._set({ project, text: '', pendingMessage: null, projects: this.state.projects.map(item => item.id === id ? { ...item, name: project.name } : item) });
+      if (/(?:не (?:нужен|нужно|создавай|генерируй).{0,30}(?:код|скрипт)|без (?:кода|скрипта))/i.test(content)) this.pendingCodeProjects.delete(id);
+      else if (/(?:pyspark|пайспарк|(?:сгенерируй|напиши|подготовь|создай|сделай).{0,40}(?:код|скрипт))/i.test(content)) this.pendingCodeProjects.add(id);
+      if (this.pendingCodeProjects.has(id) && selectWorkspace(this.state).canBuild && project.analyst?.current_draft) {
+        await this._prepareRequestedCode(id);
+      }
       return project;
     });
+  }
+  async _prepareRequestedCode(projectId) {
+    this._set({ busy: 'Готовим модель для проверки…' });
+    const built = await this.api(`/projects/${projectId}/specifications/build`, { method: 'POST' });
+    ++this.specRead;
+    this._set({ specId: built.id, spec: { ...built, artifacts: [], verifications: [] }, generated: null });
+    await this.api(`/specifications/${built.id}/approve`, { method: 'POST' });
+    this._set({ busy: 'Проверяем модель с помощью TLC…' });
+    const queued = await this.api(`/specifications/${built.id}/verify`, { method: 'POST' });
+    let spec;
+    let run;
+    for (let attempt = 0; attempt < 90; attempt++) {
+      spec = await this.api(`/specifications/${built.id}`);
+      run = (spec.verifications || []).find(item => !queued.id || item.id === queued.id);
+      this._set({ spec });
+      if (run?.status === 'FINISHED') break;
+      await this.wait(2000);
+    }
+    if (run?.status !== 'FINISHED') throw new Error('Проверка модели ещё не завершилась. Откройте результат проверки позже.');
+    if (run.result_json?.status !== 'PROPERTY_HOLDS') throw new Error('Проверка модели не прошла. Откройте результат проверки: код не создавался.');
+    this._set({ busy: 'Готовим и проверяем PySpark-код…' });
+    const key = `${built.id}:${run.id}`;
+    const requestId = this.generationIds.get(key) || this.uuid();
+    this.generationIds.set(key, requestId);
+    let generated;
+    try {
+      generated = await this.api(`/specifications/${built.id}/generate`, { method: 'POST', body: { request_id: requestId } });
+    } catch (error) {
+      if (error.code && !['GENERATION_IN_PROGRESS', 'VERIFICATION_REQUIRED', 'STORAGE_ERROR'].includes(error.code)) this.generationIds.delete(key);
+      throw error;
+    }
+    this._set({ generated });
+    this.pendingCodeProjects.delete(projectId);
+    try {
+      const [updated, project] = await Promise.all([this.api(`/specifications/${built.id}`), this.api(`/projects/${projectId}`)]);
+      this._set({ spec: updated, project });
+    } catch { /* The generated artifact is already available in state. */ }
   }
   async openRevision(spec) {
     const projectId = this.state.projectId;
