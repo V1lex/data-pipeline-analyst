@@ -155,6 +155,31 @@ def test_polza_maps_provider_errors_safely(status, code, retryable):
     assert "secret" not in str(exc.value)
 
 
+@pytest.mark.parametrize("status, expected", [(429, "лимит запросов"), (500, "HTTP 500"), (503, "HTTP 503")])
+def test_polza_distinguishes_rate_limits_from_provider_errors(status, expected, caplog):
+    from agent.analyst.polza import PolzaLLMClient
+
+    client = PolzaLLMClient(api_key="secret", client=httpx.Client(transport=httpx.MockTransport(lambda request: httpx.Response(status, text="private response"))))
+    with pytest.raises(PipelineError) as exc:
+        client.generate_json("private instruction", "private prompt")
+    assert expected.lower() in str(exc.value).lower()
+    assert str(status) in caplog.text
+    assert "private" not in caplog.text and "secret" not in caplog.text
+
+
+def test_polza_connect_timeout_is_distinct_from_slow_response():
+    from agent.analyst.polza import PolzaLLMClient
+
+    def fail(request):
+        raise httpx.ConnectTimeout("private")
+
+    client = PolzaLLMClient(api_key="secret", client=httpx.Client(transport=httpx.MockTransport(fail)))
+    with pytest.raises(PipelineError) as exc:
+        client.generate_json("system", "prompt")
+    assert "соедин" in str(exc.value).lower()
+    assert "private" not in str(exc.value)
+
+
 def test_specification_builder_uses_polza_json_client():
     from agent.analyst.specification_builder import BUILDER_SYSTEM_INSTRUCTION, SpecificationBuilder
 

@@ -1,6 +1,7 @@
 """Polza chat-completions client shared by analyst, builder and generator."""
 
 import json
+import logging
 import os
 
 import httpx
@@ -12,6 +13,7 @@ from agent.analyst.llm_client import BaseLLMClient
 from agent.analyst.models import AnalystResponse, ChatMessage
 
 DEFAULT_POLZA_MODEL = "deepseek/deepseek-v4.1-flash-1017"
+logger = logging.getLogger(__name__)
 
 
 class PolzaLLMClient(BaseLLMClient):
@@ -40,7 +42,13 @@ class PolzaLLMClient(BaseLLMClient):
                 headers={"Authorization": f"Bearer {self.api_key}"},
                 json=payload,
             )
+        except httpx.ConnectTimeout:
+            logger.warning("Polza connection timed out")
+            raise PipelineError(
+                "LLM_TIMEOUT", "Не удалось установить соединение с Polza AI вовремя. Повторите позже.", retryable=True
+            ) from None
         except httpx.TimeoutException:
+            logger.warning("Polza response timed out")
             raise PipelineError(
                 "LLM_TIMEOUT", "Polza AI не ответил вовремя.", retryable=True
             ) from None
@@ -55,9 +63,15 @@ class PolzaLLMClient(BaseLLMClient):
         if has_pdf and response.status_code in {400, 413, 415, 422}:
             raise PipelineError("LLM_DOCUMENT_REJECTED", "Polza AI отклонил PDF.")
         if response.status_code == 429 or response.status_code >= 500:
+            logger.warning("Polza returned HTTP %s", response.status_code)
+            message = (
+                "Превышен лимит запросов Polza AI (HTTP 429). Повторите позже."
+                if response.status_code == 429
+                else f"Polza AI вернул серверную ошибку HTTP {response.status_code}. Повторите позже."
+            )
             raise PipelineError(
                 "LLM_TRANSIENT_ERROR",
-                "Polza AI временно недоступен или исчерпана квота.",
+                message,
                 retryable=True,
                 details={"upstream_status": response.status_code},
             )
