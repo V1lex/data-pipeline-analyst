@@ -6,6 +6,8 @@ import ContextualArtifacts from './workspace-v4/sections/contextual-artifacts/Co
 import { WorkspaceController, selectWorkspace } from './workspace-v4/state.js';
 import { FilesPanel, SchemaPanel, VerificationPanel, VersionPicker } from './workspace-v4/Inspector.jsx';
 import { Icon } from './workspace-v4/icons.jsx';
+import { AccountSettings, SignIn } from './workspace-v4/Account.jsx';
+import { request, errorText } from './api/client.js';
 
 function useMedia(query) {
   const [matches,setMatches] = useState(() => window.matchMedia(query).matches);
@@ -18,12 +20,13 @@ function useMedia(query) {
   return matches;
 }
 
-export default function App() {
+function Workspace({ user, onUpdated, onLogout }) {
   const [store] = useState(() => new WorkspaceController({ storage: window.localStorage }));
   const state = useSyncExternalStore(store.subscribe,store.getSnapshot);
   const view = selectWorkspace(state);
   const [drawer,setDrawer] = useState(null);
   const [navigationOpen,setNavigationOpen] = useState(false);
+  const [accountOpen,setAccountOpen] = useState(false);
   const openerRef = useRef(null);
   const composerFocusRef = useRef(null);
   useEffect(() => { composerFocusRef.current = document.querySelector('.pa-conversation__composer textarea'); },[]);
@@ -59,7 +62,7 @@ export default function App() {
   const inspectorProps = {state,view,onBuild:build,onApprove:() => void store.versionAction('approve'),onVerify:verify,onGenerate:generate,onRevisionCreated:revisionCreated,onOpenVerification:() => openDrawer('verification'),onOpenSchema:() => openDrawer('schema')};
   return <div className={`pa-app${drawer ? ' pa-app--drawer-open' : ''}`}>
     <div className="pa-navigation-host" inert={drawer && narrowDrawer ? true : undefined} aria-hidden={drawer && narrowDrawer ? true : undefined}>
-      <Navigation projects={state.projects} projectId={state.projectId} busy={state.busy} open={navigationOpen} onSelect={selectProject} onNew={newConversation} onClose={() => setNavigationOpen(false)} onRename={(id,name) => store.renameProject(id,name)} onDelete={async id => { const selected = state.projectId === id; const deleted = await store.deleteProject(id); if (deleted && selected) setDrawer(null); return deleted; }}/>
+      <Navigation user={user} onAccount={() => { setNavigationOpen(false); setAccountOpen(true); }} projects={state.projects} projectId={state.projectId} busy={state.busy} open={navigationOpen} onSelect={selectProject} onNew={newConversation} onClose={() => setNavigationOpen(false)} onRename={(id,name) => store.renameProject(id,name)} onDelete={async id => { const selected = state.projectId === id; const deleted = await store.deleteProject(id); if (deleted && selected) setDrawer(null); return deleted; }}/>
     </div>
     <main className="pa-main" inert={modal ? true : undefined} aria-hidden={modal ? true : undefined}>
       <header className="pa-topbar">
@@ -82,5 +85,25 @@ export default function App() {
       {drawer === 'verification' && <VerificationPanel {...inspectorProps}/>}
       {drawer === 'files' && <FilesPanel key={state.specId || 'draft'} {...inspectorProps} onSourcesChanged={id => store.refreshProjectSnapshot(id)}/>}
     </ContextDrawer>
+    {accountOpen && <AccountSettings user={user} onClose={() => setAccountOpen(false)} onUpdated={onUpdated} onLogout={onLogout}/>}
   </div>;
+}
+
+export default function App() {
+  const [user, setUser] = useState(undefined);
+  const [error, setError] = useState('');
+  const [attempt, setAttempt] = useState(0);
+  useEffect(() => {
+    let active = true;
+    request('/auth/me').then(result => { if (active) setUser(result); }).catch(failure => {
+      if (!active) return;
+      if (failure.status === 401) setUser(null);
+      else setError(errorText(failure));
+    });
+    return () => { active = false; };
+  }, [attempt]);
+  if (error) return <main className="pa-account-screen"><section className="pa-account-card"><p role="alert">{error}</p><button className="pa-account-primary" onClick={() => { setError(''); setAttempt(value => value + 1); }}>Повторить</button></section></main>;
+  if (user === undefined) return <main className="pa-account-screen" role="status">Проверяем вход…</main>;
+  if (user === null) return <SignIn onSignedIn={setUser}/>;
+  return <Workspace user={user} onUpdated={setUser} onLogout={async () => { await request('/auth/logout', { method: 'POST' }); setUser(null); }}/>;
 }

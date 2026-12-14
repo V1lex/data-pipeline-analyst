@@ -16,9 +16,10 @@ export async function request(path, options = {}) {
   if (!response.ok) {
     let payload;
     try { payload = await response.json(); } catch { /* fallback below */ }
-    const message = payload?.error?.message || (Array.isArray(payload?.detail) ? payload.detail.map(e => e.msg).join('; ') : payload?.detail);
+    const message = payload?.error?.message || (Array.isArray(payload?.detail) ? payload.detail.map(e => String(e.msg).replace(/^Value error, /, '')).join('; ') : payload?.detail);
     const error = new Error(message || `Ошибка API: ${response.status}`);
     error.code = payload?.error?.code;
+    error.status = response.status;
     error.retryable = payload?.error?.retryable;
     error.details = payload?.error?.details;
     throw error;

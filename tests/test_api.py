@@ -35,7 +35,7 @@ def app_client(repository):
 
     builder = MockSpecificationBuilder()
     spec = builder.build_verifiable_specification([])
-    app = create_app(
+    app = create_app(auth_required=False,
         repository=repository,
         analyst_client=Model(spec),
         builder=builder,
@@ -94,7 +94,7 @@ def test_manual_model_cannot_supply_a_verification_verdict(app_client):
 def test_health_without_gemini_configuration(repository):
     from api.app import create_app
 
-    client = TestClient(create_app(repository=repository))
+    client = TestClient(create_app(auth_required=False, repository=repository))
     assert client.get("/api/v1/health").json()["status"] == "ok"
 
 
@@ -121,7 +121,7 @@ def test_cached_generation_survives_missing_provider_after_restart(
     saved = app_client.post(f"/api/v1/specifications/{sid}/generate", json=body)
     assert saved.status_code == 200
     monkeypatch.setenv("GEMINI_API_KEY", "")
-    with TestClient(create_app(repository=repository)) as restarted:
+    with TestClient(create_app(auth_required=False, repository=repository)) as restarted:
         replay = restarted.post(f"/api/v1/specifications/{sid}/generate", json=body)
         assert replay.status_code == 200, replay.text
         assert replay.json() == saved.json()
@@ -197,7 +197,7 @@ def test_concurrent_first_requests_share_one_provider(repository, monkeypatch):
             self.client.close()
 
     monkeypatch.setattr(module, "PolzaLLMClient", Provider)
-    app = create_app(repository=repository, builder=builder, generation_client=CodeModel())
+    app = create_app(auth_required=False, repository=repository, builder=builder, generation_client=CodeModel())
     with TestClient(app) as client:
         projects = [
             client.post("/api/v1/projects", json={"name": str(i)}).json()["id"] for i in range(2)

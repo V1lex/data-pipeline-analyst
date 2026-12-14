@@ -5,6 +5,7 @@ import hashlib
 import json
 import logging
 import os
+import re
 import tempfile
 from contextlib import asynccontextmanager
 from functools import lru_cache
@@ -16,12 +17,14 @@ import psycopg
 from agent.process_graph import ProcessGraph
 from dotenv import load_dotenv
 from fastapi import FastAPI, Request
+from fastapi import Response as FastAPIResponse
 from fastapi.responses import JSONResponse, Response
 from pipeline_generator.errors import PipelineError
 from pipeline_generator.generator import PySparkGenerator
 from pipeline_generator.service import GenerationService
 from pipeline_generator.storage import PostgresRepository
 
+from api.auth import COOKIE, SESSION_DAYS, Accounts, LoginRequest, RegisterRequest, RenameRequest
 from api.schemas import (
     ExecutionRequest,
     FileIngestionRequest,
@@ -37,7 +40,9 @@ ROOT = Path(__file__).resolve().parents[3]
 load_dotenv(ROOT / ".env")
 
 
-def create_app(*, repository=None, analyst_client=None, builder=None, generation_client=None):
+def create_app(*, repository=None, analyst_client=None, builder=None, generation_client=None, auth_required=True):
+    if not auth_required and repository is None:
+        raise ValueError("Authentication can only be disabled with an injected test repository")
     @lru_cache(maxsize=1)
     def repo():
         if repository is not None:
@@ -91,6 +96,76 @@ def create_app(*, repository=None, analyst_client=None, builder=None, generation
             providers()[0].close()
 
     app = FastAPI(title="Data Pipeline Analyst", version="0.2.0", lifespan=lifespan)
+
+    @app.middleware("http")
+    async def authorize(request: Request, call_next):
+        path = request.url.path
+        if not auth_required:
+            request.state.user = {"id": "00000000-0000-0000-0000-000000000000", "email": "qa@example.invalid", "name": "Тест"}
+            return await call_next(request)
+        if not path.startswith("/api/v1/"):
+            return await call_next(request)
+        origin = request.headers.get("origin")
+        if request.method not in {"GET", "HEAD", "OPTIONS"} and origin:
+            from urllib.parse import urlsplit
+
+            parsed = urlsplit(origin)
+            if parsed.scheme not in {"http", "https"} or parsed.netloc != request.headers.get("host"):
+                return JSONResponse(status_code=403, content={"detail": "Недопустимый источник запроса."})
+        if path in {"/api/v1/health", "/api/v1/auth/register", "/api/v1/auth/login"}:
+            return await call_next(request)
+        account = await asyncio.to_thread(Accounts(repo()).session_user, request.cookies.get(COOKIE))
+        if account is None:
+            return JSONResponse(status_code=401, content={"detail": "Войдите в аккаунт."})
+        request.state.user = account
+        match = re.match(r"^/api/v1/(projects|specifications)/([^/]+)(?:/|$)", path)
+        if match:
+            try:
+                object_id = UUID(match.group(2))
+            except ValueError:
+                return JSONResponse(status_code=404, content={"detail": "Запись не найдена."})
+            query = ("SELECT 1 FROM projects WHERE id=%s AND owner_id=%s" if match.group(1) == "projects" else
+                     "SELECT 1 FROM specifications s JOIN projects p ON p.id=s.project_id WHERE s.id=%s AND p.owner_id=%s")
+            def has_access():
+                with repo().connect() as connection:
+                    return connection.execute(query, (object_id, account["id"])).fetchone() is not None
+
+            allowed = await asyncio.to_thread(has_access)
+            if not allowed:
+                return JSONResponse(status_code=404, content={"detail": "Запись не найдена."})
+        return await call_next(request)
+
+    def set_session(response, token, request):
+        response.set_cookie(COOKIE, token, max_age=SESSION_DAYS * 86400, httponly=True,
+                            secure=request.url.scheme == "https", samesite="strict", path="/")
+
+    @app.post("/api/v1/auth/register", status_code=201)
+    def register(body: RegisterRequest, request: Request, response: FastAPIResponse):
+        accounts = Accounts(repo())
+        user = accounts.register(body)
+        set_session(response, accounts.new_session(user["id"]), request)
+        return user
+
+    @app.post("/api/v1/auth/login")
+    def login(body: LoginRequest, request: Request, response: FastAPIResponse):
+        accounts = Accounts(repo())
+        user = accounts.login(body, request.client.host if request.client else "unknown")
+        set_session(response, accounts.new_session(user["id"]), request)
+        return user
+
+    @app.get("/api/v1/auth/me")
+    def current_user(request: Request):
+        return request.state.user
+
+    @app.patch("/api/v1/auth/me")
+    def rename_user(body: RenameRequest, request: Request):
+        return Accounts(repo()).rename(request.state.user["id"], body.name)
+
+    @app.post("/api/v1/auth/logout")
+    def logout(request: Request, response: FastAPIResponse):
+        Accounts(repo()).logout(request.cookies.get(COOKIE))
+        response.delete_cookie(COOKIE, path="/")
+        return {"ok": True}
 
     @app.exception_handler(PipelineError)
     async def pipeline_error(request: Request, error: PipelineError):
@@ -146,12 +221,13 @@ def create_app(*, repository=None, analyst_client=None, builder=None, generation
         return {"valid": True, "graph": graph.model_dump(mode="json")}
 
     @app.get("/api/v1/projects")
-    def projects():
-        return repo().list_projects()
+    def projects(request: Request):
+        return repo().list_projects(owner_id=request.state.user["id"]) if auth_required else repo().list_projects()
 
     @app.post("/api/v1/projects", status_code=201)
-    def create_project(body: ProjectRequest):
-        project_id = repo().create_project(body.name, body.description)
+    def create_project(body: ProjectRequest, request: Request):
+        project_id = (repo().create_project(body.name, body.description, owner_id=request.state.user["id"])
+                      if auth_required else repo().create_project(body.name, body.description))
         return {"id": project_id, "name": body.name, "description": body.description}
 
     @app.get("/api/v1/projects/{project_id}")

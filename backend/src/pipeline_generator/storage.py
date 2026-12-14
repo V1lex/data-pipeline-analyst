@@ -46,15 +46,21 @@ class PostgresRepository:
 
         upgrade(self.dsn, schema=self.schema)
 
-    def create_project(self, name: str, description: str = "") -> UUID:
+    def create_project(self, name: str, description: str = "", *, owner_id=None) -> UUID:
         if not name.strip():
             raise PipelineError("CONTEXT_REQUIRED", "Название проекта не должно быть пустым.")
         project = uuid4()
         with self.connect() as connection:
-            connection.execute(
-                "INSERT INTO projects(id,name,description) VALUES (%s,%s,%s)",
-                (project, name, description),
-            )
+            if owner_id is None:
+                connection.execute(
+                    "INSERT INTO projects(id,name,description) VALUES (%s,%s,%s)",
+                    (project, name, description),
+                )
+            else:
+                connection.execute(
+                    "INSERT INTO projects(id,name,description,owner_id) VALUES (%s,%s,%s,%s)",
+                    (project, name, description, owner_id),
+                )
         return project
 
     def get_project(self, project_id: UUID) -> dict:
@@ -501,8 +507,12 @@ class PostgresRepository:
             )
             return Artifact.model_validate(row)
 
-    def list_projects(self) -> list[dict]:
+    def list_projects(self, *, owner_id=None) -> list[dict]:
         with self.connect() as connection:
+            if owner_id is not None:
+                return connection.execute(
+                    "SELECT id,name,description,created_at,state_revision FROM projects WHERE owner_id=%s ORDER BY created_at DESC,id", (owner_id,)
+                ).fetchall()
             return connection.execute(
                 "SELECT id,name,description,created_at,state_revision FROM projects ORDER BY created_at DESC,id"
             ).fetchall()

@@ -84,7 +84,7 @@ class QAAnalyst(Model):
 
 
 model = QAAnalyst(builder.build_verifiable_specification([]))
-app = create_app(
+app = create_app(auth_required=False,
     repository=repository, analyst_client=model, builder=builder, generation_client=CodeModel()
 )
 stop = threading.Event()

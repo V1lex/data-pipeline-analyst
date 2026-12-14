@@ -15,6 +15,8 @@ export default function Navigation({
   onClose,
   onRename,
   onDelete,
+  user,
+  onAccount,
 }) {
   const [mobile, setMobile] = useState(() => (
     typeof window !== 'undefined' && window.matchMedia(MOBILE_QUERY).matches
@@ -422,10 +424,10 @@ export default function Navigation({
           </ul>
         </nav>
 
-        <div className="pa-navigation__user">
-          <span className="pa-navigation__avatar" aria-hidden="true">U</span>
-          <span>user</span>
-        </div>
+        <button type="button" className="pa-navigation__user" onClick={onAccount} aria-label="Настройки аккаунта">
+          <span className="pa-navigation__avatar" aria-hidden="true">{(Array.from((user?.name || '?').trim())[0] || '?').toLocaleUpperCase()}</span>
+          <span>{user?.name}</span>
+        </button>
       </div>
     </aside>
   );

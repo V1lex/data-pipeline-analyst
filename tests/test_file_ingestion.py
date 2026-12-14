@@ -133,7 +133,7 @@ def test_ingestion_api_exposes_recorded_local_status(repository, tmp_path):
     from api.app import create_app
     from fastapi.testclient import TestClient
 
-    app_client = TestClient(create_app(repository=repository))
+    app_client = TestClient(create_app(auth_required=False, repository=repository))
     project = repository.create_project("API")
     source_path = tmp_path / "input.csv"
     source_path.write_text("id\nA\n")
@@ -180,7 +180,7 @@ def test_ingestion_api_checks_structured_rules_and_replay_requires_same_rules(re
             {"kind": "gt", "column": "price", "value": 0},
         ],
     }
-    client = TestClient(create_app(repository=repository))
+    client = TestClient(create_app(auth_required=False, repository=repository))
     response = client.post(f"/api/v1/projects/{project}/file-ingestions", json=body)
     assert response.status_code == 201, response.text
     assert response.json()["status"] == "ERROR"

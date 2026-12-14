@@ -46,10 +46,12 @@ def test_process_graph_rejects_unknown_state():
 
 
 def test_process_graph_validation_api_distinguishes_valid_and_invalid():
+    from unittest.mock import Mock
+
     from api.app import create_app
     from fastapi.testclient import TestClient
 
-    client = TestClient(create_app())
+    client = TestClient(create_app(repository=Mock(), auth_required=False))
     valid = {
         "states": ["id", "check", "duplicate", "load", "valid", "invalid"],
         "transitions": [

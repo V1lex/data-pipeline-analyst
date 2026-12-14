@@ -12,7 +12,7 @@ def test_text_attachment_reaches_analyst_and_is_saved_in_same_dialogue():
     repository.selected_source_files.return_value = []
     analyst = Mock()
     analyst.generate_response.return_value = AnalystResponse(message="Понял документ", is_complete=False)
-    client = TestClient(create_app(repository=repository, analyst_client=analyst, builder=Mock()))
+    client = TestClient(create_app(auth_required=False, repository=repository, analyst_client=analyst, builder=Mock()))
     response = client.post(
         f"/api/v1/projects/{uuid4()}/documents",
         data={"content": "Прочитай файл"},
@@ -43,7 +43,7 @@ def test_pdf_attachment_reaches_vision_then_analyst():
     analyst = Mock()
     analyst.generate_json.return_value = '{"content":"Проверка документа"}'
     analyst.generate_response.return_value = AnalystResponse(message="Прочитал", is_complete=False)
-    with TestClient(create_app(repository=repository, analyst_client=analyst, builder=Mock())) as client:
+    with TestClient(create_app(auth_required=False, repository=repository, analyst_client=analyst, builder=Mock())) as client:
         response = client.post(
             f"/api/v1/projects/{uuid4()}/documents",
             data={"content": "Что в файле?"},
@@ -70,7 +70,7 @@ def test_process_pdf_produces_graph_in_same_chat(monkeypatch):
     )
     monkeypatch.setattr("agent.process_verification.verify_process", lambda graph: {"status": "PROPERTY_HOLDS", "engine": "TLC"})
     project_id = uuid4()
-    with TestClient(create_app(repository=repository, analyst_client=analyst, builder=Mock())) as client:
+    with TestClient(create_app(auth_required=False, repository=repository, analyst_client=analyst, builder=Mock())) as client:
         response = client.post(
             f"/api/v1/projects/{project_id}/documents",
             data={"content": "Проанализируй файл"},

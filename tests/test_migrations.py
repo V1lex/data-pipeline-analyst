@@ -36,6 +36,20 @@ def test_alembic_is_single_schema_owner(empty_schema):
         )
 
 
+def test_accounts_upgrade_preserves_and_assigns_existing_projects(empty_schema):
+    from api.app import create_app
+    from db.migrations import upgrade
+    from fastapi.testclient import TestClient
+
+    upgrade(empty_schema.dsn, schema=empty_schema.schema, revision="20261121_ingestion_rules")
+    project = empty_schema.create_project("Старый диалог")
+    empty_schema.migrate()
+    with TestClient(create_app(repository=empty_schema)) as client:
+        response = client.post("/api/v1/auth/register", json={"name": "Владелец", "email": "owner@example.com", "password": "Password1234"})
+        assert response.status_code == 201
+        assert any(item["id"] == str(project) for item in client.get("/api/v1/projects").json())
+
+
 def test_ingestion_rule_migration_preserves_previous_events(empty_schema):
     from db.migrations import upgrade
 

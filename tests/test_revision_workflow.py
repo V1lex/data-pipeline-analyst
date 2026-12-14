@@ -133,7 +133,7 @@ def test_revision_api_proposes_and_applies_explicitly(repository):
     from test_api import CodeModel
 
     project, spec_id, run, spec = failed_version(repository)
-    app = create_app(
+    app = create_app(auth_required=False,
         repository=repository,
         analyst_client=Model(proposal_for(spec)),
         builder=MockSpecificationBuilder(),
