@@ -20,6 +20,8 @@ class Model:
 
 class CodeModel:
     def complete(self, *args, **kwargs):
+        if args[2].get("title") == "CodeReview":
+            return Completion(text='{"status":"PASS","issues":[]}', finish_reason="STOP", provider="test", model="injected")
         return Completion(
             text='{"status":"GENERATED","answer":"Готово","filename":"pipeline.py","content":"print(1)\\n","requirements":[],"notes":[],"questions":[]}',
             finish_reason="STOP",
@@ -78,8 +80,10 @@ def test_complete_http_flow_uses_real_postgres_and_worker(app_client, repository
     assert generated.status_code == 200, generated.text
     code = generated.json()
     assert code["content"] == "print(1)\n"
+    assert code["code_validation"] == "llm_reviewed"
     assert client.post(f"/api/v1/specifications/{sid}/generate", json=request).json() == code
     assert client.get(f"/api/v1/specifications/{sid}").json()["artifacts"][0]["answer"] == "Готово"
+    assert client.get(f"/api/v1/specifications/{sid}").json()["artifacts"][0]["code_validation"] == "llm_reviewed"
     download = client.get(f"/api/v1/specifications/{sid}/artifacts/{code['artifact_id']}")
     assert download.text == code["content"]
     assert "attachment" in download.headers["content-disposition"]

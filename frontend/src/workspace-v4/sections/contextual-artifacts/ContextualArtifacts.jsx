@@ -40,7 +40,7 @@ export default function ContextualArtifacts({
     });
   }
   if (generated?.spec_id === spec.id && generated.artifact_id && artifacts.has(generated.artifact_id)) {
-    artifacts.set(generated.artifact_id, { ...artifacts.get(generated.artifact_id), answer: generated.answer || artifacts.get(generated.artifact_id).answer });
+    artifacts.set(generated.artifact_id, { ...artifacts.get(generated.artifact_id), answer: generated.answer || artifacts.get(generated.artifact_id).answer, codeValidation: generated.code_validation });
   }
 
   const run = spec.verifications?.at(-1);
@@ -65,6 +65,7 @@ export default function ContextualArtifacts({
           {[...artifacts.values()].map(artifact => (
             <li className="pa-artifacts__item" key={artifact.id}>
               {artifact.answer && <div className="pa-artifacts__answer"><p>{artifact.answer}</p><small>Это описание сгенерированного кода; результат появится после его выполнения.</small></div>}
+              {(artifact.codeValidation || artifact.code_validation) === 'llm_reviewed' && <p>Код проверен отдельным запросом к языковой модели. Проверка не гарантирует корректность и не заменяет тестирование.</p>}
               <a
                 className="pa-artifacts__file"
                 href={artifactUrl(artifact.spec_id, artifact.id)}

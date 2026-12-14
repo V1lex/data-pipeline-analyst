@@ -486,7 +486,7 @@ def create_app(*, repository=None, analyst_client=None, builder=None, generation
     def generate(spec_id: UUID, body: GenerationRequest):
         # Enforce the verification gate before touching the provider.
         repo().load_verified_context(spec_id)
-        return GenerationService(repo(), PySparkGenerator(LazyGenerationClient())).generate(
+        return GenerationService(repo(), PySparkGenerator(LazyGenerationClient(), judge=LazyGenerationClient())).generate(
             spec_id, body.request_id
         )
 

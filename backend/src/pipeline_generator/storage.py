@@ -583,15 +583,18 @@ class PostgresRepository:
                 "SELECT content FROM artifacts WHERE spec_id=%s AND kind='generation_manifest'",
                 (spec_id,),
             ).fetchall()
-        answers = {}
+        metadata = {}
         for row in manifests:
             try:
                 manifest = json.loads(row["content"])
                 result = manifest.get("result") or {}
                 if manifest.get("state") == "GENERATED" and isinstance(result.get("answer"), str):
-                    answers[str(result.get("artifact_id"))] = result["answer"]
+                    metadata[str(result.get("artifact_id"))] = {
+                        "answer": result["answer"],
+                        "code_validation": result.get("code_validation", "not_performed"),
+                    }
             except (ValueError, TypeError, AttributeError):
                 continue
         return [
-            {**artifact, "answer": answers.get(str(artifact["id"]), "")} for artifact in artifacts
+            {**artifact, **metadata.get(str(artifact["id"]), {"answer": "", "code_validation": "not_performed"})} for artifact in artifacts
         ]

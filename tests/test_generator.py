@@ -72,6 +72,43 @@ def completion(text=None, finish_reason="STOP"):
     )
 
 
+def review(status, issues=None):
+    return completion(json.dumps({"status": status, "issues": issues or []}))
+
+
+def test_independent_review_receives_code_and_requirements_without_chat_history():
+    author = FakeLlm(completion())
+    judge = FakeLlm(review("PASS"))
+    result = PySparkGenerator(author, judge=judge, retry_delay=0).generate(context())
+    assert result.code_validation == "llm_reviewed"
+    sent = judge.calls[0][1]
+    assert sent["code"] == result.content
+    assert sent["approved_requirements"] == context().approved_requirements
+    assert "messages" not in sent and "source_files" not in sent
+    assert any("не гарантирует" in note for note in result.notes)
+
+
+def test_judge_issues_trigger_regeneration_and_second_review():
+    author = FakeLlm(completion(), completion(response(content="print('fixed')\n")))
+    judge = FakeLlm(review("FAIL", ["Отсутствует агрегация"]), review("PASS"))
+    result = PySparkGenerator(author, judge=judge, retry_delay=0).generate(context())
+    assert result.content == "print('fixed')\n"
+    assert "Отсутствует агрегация" in author.calls[1][0]
+    assert len(judge.calls) == 2
+
+
+def test_judge_failure_or_unavailability_never_issues_unreviewed_code():
+    for judge_response in [
+        review("FAIL", ["Ошибка"]),
+        completion("not json"),
+        PipelineError("LLM_TIMEOUT", "timeout"),
+    ]:
+        author = FakeLlm(completion())
+        judge = FakeLlm(judge_response)
+        with pytest.raises(PipelineError):
+            PySparkGenerator(author, judge=judge, max_attempts=1, retry_delay=0).generate(context())
+
+
 def test_success_retains_exact_context_and_disclaimer():
     client = FakeLlm(completion())
     result = PySparkGenerator(client).generate(context())

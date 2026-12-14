@@ -29,6 +29,6 @@ export async function request(path, options = {}) {
 export const artifactUrl = (spec, artifact) => `${BASE}/specifications/${spec}/artifacts/${artifact}`;
 
 export function errorText(error) {
-  return [error.message, error.details?.answer, ...(Array.isArray(error.details?.questions) ? error.details.questions : [])]
+  return [error.message, error.details?.answer, ...(Array.isArray(error.details?.questions) ? error.details.questions : []), ...(Array.isArray(error.details?.issues) ? error.details.issues : [])]
     .filter(value => typeof value === 'string' && value.trim()).join('\n');
 }
