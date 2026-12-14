@@ -37,5 +37,30 @@ test('lays out states by their transitions, with sibling outcomes on the same ro
   assert.ok(nodes[0].position.y < nodes[1].position.y);
   assert.equal(nodes[2].position.y, nodes[3].position.y);
   assert.ok(nodes[2].position.x < nodes[3].position.x);
-  assert.deepEqual(edges.map(edge => edge.label), ['', 'формат правильный', 'формат неверный / файл пустой']);
+  assert.deepEqual(edges.map(edge => edge.label), ['', 'формат правильный', 'формат неверный', 'файл пустой']);
+});
+
+test('preserves long conditions and routes shortcuts outside intermediate nodes', () => {
+  const condition = 'файл уже загружался: отправить подтверждение и завершить обработку';
+  const graph = { states: ['start', 'middle', 'finish'], transitions: [
+    { source: 'start', target: 'middle' },
+    { source: 'middle', target: 'finish' },
+    { source: 'start', target: 'finish', condition },
+  ] };
+  const { edges } = layoutProcessGraph(graph);
+  const shortcut = edges.find(edge => edge.label === condition);
+  assert.ok(shortcut);
+  assert.equal(shortcut.type, 'routed');
+  assert.ok(shortcut.data.laneX > 184);
+});
+
+test('routes alternatives to the same destination along separate lanes', () => {
+  const graph = { states: ['start', 'finish'], transitions: [
+    { source: 'start', target: 'finish', condition: 'успех' },
+    { source: 'start', target: 'finish', condition: 'ошибка' },
+  ] };
+  const { edges } = layoutProcessGraph(graph);
+  assert.equal(edges.length, 2);
+  assert.notEqual(edges[0].id, edges[1].id);
+  assert.notEqual(edges[0].data.laneX, edges[1].data.laneX);
 });

@@ -24,11 +24,13 @@ export function layoutProcessGraph({ states, transitions }) {
         position: { x: (index - (level.length - 1) / 2) * 360, y },
         data: { label: state },
       });
-      for (const [destination, conditions] of outgoing.get(state)) {
+      for (const [destination] of outgoing.get(state)) {
         const target = ids.get(destination);
-        const fullLabel = [...conditions].join(' / ');
-        const label = fullLabel.length > 48 ? `${fullLabel.slice(0, 47)}…` : fullLabel;
-        edges.push({ id: `${source}-${target}`, source, target, label });
+        for (const [index, transition] of transitions.entries()) {
+          if (transition.source === state && transition.target === destination) {
+            edges.push({ id: `edge-${index}`, source, target, label: transition.condition || '' });
+          }
+        }
         incoming.set(destination, incoming.get(destination) - 1);
         if (incoming.get(destination) === 0) next.push(destination);
       }
@@ -36,6 +38,22 @@ export function layoutProcessGraph({ states, transitions }) {
     const maxLength = Math.max(...level.map(state => state.length));
     y += Math.max(260, Math.ceil(maxLength / 18) * 22 + 140);
     level = next;
+  }
+  const positions = new Map(nodes.map(node => [node.id, node.position]));
+  const left = Math.min(...nodes.map(node => node.position.x));
+  const right = Math.max(...nodes.map(node => node.position.x)) + 184;
+  let lane = 0;
+  for (const edge of edges) {
+    const source = positions.get(edge.source);
+    const target = positions.get(edge.target);
+    const alternatives = edges.filter(other => other.source === edge.source && other.target === edge.target).length;
+    if (edge.label || alternatives > 1 || target.y - source.y > 300) {
+      const side = lane % 2 === 0 ? 1 : -1;
+      const distance = 260 + Math.floor(lane / 2) * 260;
+      edge.type = 'routed';
+      edge.data = { laneX: side > 0 ? right + distance : left - distance };
+      lane++;
+    }
   }
   return { nodes, edges };
 }

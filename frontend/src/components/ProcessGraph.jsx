@@ -1,5 +1,5 @@
 import { useMemo } from 'react';
-import { Background, Controls, MarkerType, Position, ReactFlow } from '@xyflow/react';
+import { Background, BaseEdge, Controls, EdgeLabelRenderer, MarkerType, Position, ReactFlow } from '@xyflow/react';
 import { layoutProcessGraph } from '../workspace-v4/process-graph.js';
 import '@xyflow/react/dist/style.css';
 
@@ -9,6 +9,14 @@ const edgeOptions = {
   labelBgBorderRadius: 4,
   type: 'smoothstep',
 };
+
+function RoutedEdge({ id, sourceX, sourceY, targetX, targetY, data, label, markerEnd, style }) {
+  const laneX = data.laneX;
+  const path = `M ${sourceX} ${sourceY} L ${sourceX} ${sourceY + 35} L ${laneX} ${sourceY + 35} L ${laneX} ${targetY - 35} L ${targetX} ${targetY - 35} L ${targetX} ${targetY}`;
+  return <><BaseEdge id={id} path={path} markerEnd={markerEnd} style={style}/>{label && <EdgeLabelRenderer><div className="pa-process-edge-label" style={{ transform: `translate(-50%, -50%) translate(${laneX}px, ${(sourceY + targetY) / 2}px)` }}>{label}</div></EdgeLabelRenderer>}</>;
+}
+
+const edgeTypes = { routed: RoutedEdge };
 
 export default function ProcessGraph({ graph, expanded = false }) {
   const { nodes, edges } = useMemo(() => {
@@ -24,7 +32,7 @@ export default function ProcessGraph({ graph, expanded = false }) {
 
   return <section className="pa-process-graph" aria-label="Схема процесса"
     style={{ '--pa-process-graph-height': `${height}px` }}>
-    <ReactFlow nodes={nodes} edges={edges} defaultEdgeOptions={edgeOptions}
+    <ReactFlow nodes={nodes} edges={edges} edgeTypes={edgeTypes} defaultEdgeOptions={edgeOptions}
       fitView fitViewOptions={{ padding: 0.18, maxZoom: 1, ...(expanded ? { minZoom: 0.9 } : {}) }} minZoom={0.05} maxZoom={2.5}
       nodesDraggable={false} nodesConnectable={false} elementsSelectable={false}
       nodesFocusable={false} edgesFocusable={false} deleteKeyCode={null}
