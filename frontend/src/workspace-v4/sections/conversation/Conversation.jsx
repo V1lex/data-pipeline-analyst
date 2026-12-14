@@ -57,7 +57,7 @@ export default function Conversation({
 
   useLayoutEffect(() => {
     resizeTextarea(textareaRef.current);
-  }, [text]);
+  }, [text, pendingMessage]);
 
   useEffect(() => {
     const composer = composerRef.current;
