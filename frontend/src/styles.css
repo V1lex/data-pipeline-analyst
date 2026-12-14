@@ -9,6 +9,7 @@
 .pa-process-graph { height: min(60vh, 590px); margin-top: 16px; overflow: hidden; border: 1px solid var(--pa-line); border-radius: 12px; background: #f8fafc; }
 .pa-process-graph .react-flow__node { width: 184px; padding: 9px 12px; overflow-wrap: anywhere; font-size: 13px; }
 .pa-process-graph .react-flow__handle { opacity: 0; }
+.pa-graph .react-flow__node-default.source-node, .pa-graph .react-flow__node-default.sink-node { border-color: #c9c7ba; background: #fff; }
 .pa-process-edge-label { position: absolute; width: 220px; padding: 5px 8px; border-radius: 5px; background: white; color: #333; font-size: 12px; line-height: 1.35; text-align: center; white-space: normal; overflow-wrap: anywhere; pointer-events: none; }
 .pa-graph--expanded > .pa-process-graph { height: 100%; margin: 0; border: 0; }
 

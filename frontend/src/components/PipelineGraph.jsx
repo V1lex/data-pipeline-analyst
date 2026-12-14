@@ -18,7 +18,7 @@ export default function PipelineGraph({ specification, expanded = false }) {
     const id = `${source}->${target}`;
     if (!source || !known.has(source) || !known.has(target) || source === target || edgeKeys.has(id)) return;
     edgeKeys.add(id);
-    edges.push({ id, source, target, markerEnd: { type: MarkerType.ArrowClosed }, style: { stroke: '#8a9ab5', strokeWidth: 1.5 } });
+    edges.push({ id, source, target, markerEnd: { type: MarkerType.ArrowClosed }, style: { stroke: '#66645c', strokeWidth: 1.8 } });
   }
   steps.forEach(s => {
     const op = s.operation || {};

@@ -1,5 +1,6 @@
 import { useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
 import { Icon } from '../../icons.jsx';
+import { splitMessageCode } from '../../message-code.js';
 import './conversation.css';
 
 function resizeTextarea(element) {
@@ -169,7 +170,13 @@ export default function Conversation({
                       {!isUser && <span className="pa-conversation__mark"><Icon name="wave" size={25}/></span>}
                       <div className="pa-conversation__message-body">
                         {isUser && message.attachments?.length > 0 && <div className="pa-conversation__sent-files">{message.attachments.map(file => <span className="pa-conversation__sent-file" key={file.id}><Icon name="file" size={15}/>{file.filename}</span>)}</div>}
-                        <p className="pa-conversation__text">{message.content}</p>
+                        {isUser ? <p className="pa-conversation__text">{message.content}</p> : splitMessageCode(message.content || '').map((part, partIndex) => part.type === 'text' ? <p className="pa-conversation__text" key={partIndex}>{part.value}</p> : <div className="pa-chat-code" key={partIndex}>
+                          <strong>Черновик кода из старого ответа</strong>
+                          <p>Этот код не проходил проверку генератора и может содержать ошибки.</p>
+                          <details><summary>Посмотреть код</summary><pre>{part.value}</pre></details>
+                          <div><button type="button" onClick={() => copyReply({ content: part.value }, `${key}-code`)}>Копировать код</button><button type="button" onClick={() => { const url = URL.createObjectURL(new Blob([part.value], { type: 'text/x-python' })); const link = document.createElement('a'); link.href = url; link.download = 'draft.py'; link.click(); window.setTimeout(() => URL.revokeObjectURL(url), 1000); }}>Скачать .py</button></div>
+                          {copyStatus?.key === `${key}-code` && <span role="status">{copyStatus.state === 'copied' ? 'Скопировано' : 'Не удалось скопировать'}</span>}
+                        </div>)}
                         {!isUser && index === lastAssistantIndex && questions.length > 0 && (
                           <ul className="pa-conversation__questions">
                             {questions.map((question, questionIndex) => (

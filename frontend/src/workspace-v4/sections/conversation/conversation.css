@@ -15,6 +15,11 @@
   line-height: 1.7;
 }
 
+.pa-chat-code { margin: 14px 0; padding: 14px; border: 1px solid #d8d6d0; border-radius: 12px; background: #fff; font-size: 13px; }
+.pa-chat-code p { margin: 4px 0 10px; color: #77746a; }
+.pa-chat-code pre { max-height: 320px; overflow: auto; white-space: pre; font: 12px/1.6 ui-monospace, monospace; }
+.pa-chat-code button { margin: 8px 8px 0 0; padding: 6px 10px; border: 1px solid #d8d6d0; border-radius: 7px; background: #fff; }
+
 .pa-conversation__scroll {
   flex: 1;
   min-width: 0;

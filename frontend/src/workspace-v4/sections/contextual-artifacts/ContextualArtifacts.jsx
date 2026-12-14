@@ -1,6 +1,33 @@
 import { artifactUrl } from '../../../api/client.js';
+import { useState } from 'react';
 import { Icon } from '../../icons.jsx';
 import './artifacts.css';
+
+function CodeFile({ artifact }) {
+  const [content, setContent] = useState(null);
+  const [status, setStatus] = useState('');
+  async function load() {
+    if (content !== null) return content;
+    const response = await fetch(artifactUrl(artifact.spec_id, artifact.id));
+    if (!response.ok) throw new Error('Не удалось открыть файл.');
+    const text = await response.text();
+    setContent(text);
+    return text;
+  }
+  async function open() {
+    try { setStatus(''); await load(); } catch { setStatus('Не удалось открыть файл.'); }
+  }
+  async function copy() {
+    try { await navigator.clipboard.writeText(await load()); setStatus('Код скопирован'); }
+    catch { setStatus('Не удалось скопировать код.'); }
+  }
+  return <div className="pa-artifacts__code-card">
+    <strong>{artifact.filename}</strong>
+    <div className="pa-artifacts__code-actions"><button type="button" onClick={open}>Посмотреть</button><button type="button" onClick={copy}>Копировать код</button><a href={artifactUrl(artifact.spec_id, artifact.id)} download={artifact.filename}>Скачать .py</a></div>
+    {status && <span role="status">{status}</span>}
+    {content !== null && <pre>{content}</pre>}
+  </div>;
+}
 
 function verificationLabel(run) {
   if (run.status === 'QUEUED') return 'Проверка в очереди';
@@ -66,15 +93,7 @@ export default function ContextualArtifacts({
             <li className="pa-artifacts__item" key={artifact.id}>
               {artifact.answer && <div className="pa-artifacts__answer"><p>{artifact.answer}</p><small>Это описание сгенерированного кода; результат появится после его выполнения.</small></div>}
               {(artifact.codeValidation || artifact.code_validation) === 'llm_reviewed' && <p>Код проверен отдельным запросом к языковой модели. Проверка не гарантирует корректность и не заменяет тестирование.</p>}
-              <a
-                className="pa-artifacts__file"
-                href={artifactUrl(artifact.spec_id, artifact.id)}
-                download={artifact.filename}
-              >
-                <Icon name="file" size={21} />
-                <span className="pa-artifacts__filename">{artifact.filename}</span>
-                <Icon name="download" size={18} className="pa-artifacts__download" />
-              </a>
+              <CodeFile artifact={artifact}/>
             </li>
           ))}
         </ul>

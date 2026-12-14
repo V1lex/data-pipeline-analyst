@@ -301,6 +301,10 @@ class AnalystWorkflow:
             else:
                 content_for_model = content
             response = session.send_message(content_for_model)
+            from agent.analyst.message_safety import prepare_analyst_message
+
+            response.message = prepare_analyst_message(response.message)
+            session.history[-1].content = response.message
             updated = session.snapshot()
             if response.process_graph is not None:
                 from pydantic import ValidationError
@@ -320,7 +324,7 @@ class AnalystWorkflow:
                     message = "TLC обнаружил недостижимое конечное состояние."
                 else:
                     message = "Формальная проверка не завершилась успешно. Схема показана как черновик."
-                response.message = response.message.rstrip() + "\n\nСхема доступна в панели «Схема». " + message
+                response.message = "Построена схема процесса по описанию. Проверьте, что шаги и условия соответствуют исходному документу.\n\nСхема доступна в панели «Схема». " + message
                 response.process_graph = graph.model_dump(mode="json")
                 session.history[-1].content = response.message
                 updated = session.snapshot() | {"process_graph": response.process_graph, "process_verification": verification}

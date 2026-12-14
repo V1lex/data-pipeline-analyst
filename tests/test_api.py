@@ -30,6 +30,23 @@ class CodeModel:
         )
 
 
+def test_analyst_code_is_not_published_as_a_verified_artifact(repository):
+    from agent.analyst.specification_builder import MockSpecificationBuilder
+    from api.app import create_app
+
+    class PrematureCodeModel:
+        def generate_response(self, **kwargs):
+            return AnalystResponse(message="Черновик готов.\n```python\nprint(1)\n```", is_complete=False)
+
+    with TestClient(create_app(auth_required=False, repository=repository, analyst_client=PrematureCodeModel(), builder=MockSpecificationBuilder(), generation_client=CodeModel())) as client:
+        project_id = client.post("/api/v1/projects", json={"name": "review gate"}).json()["id"]
+        response = client.post(f"/api/v1/projects/{project_id}/messages", json={"content": "Нужен PySpark"})
+        assert response.status_code == 200
+        assert "print(1)" not in response.json()["response"]["message"]
+        project = client.get(f"/api/v1/projects/{project_id}").json()
+        assert "print(1)" not in project["messages"][-1]["content"]
+
+
 @pytest.fixture
 def app_client(repository):
     from agent.analyst.specification_builder import MockSpecificationBuilder
