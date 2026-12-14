@@ -120,7 +120,20 @@ class PySparkGenerator:
             generated = self._generate_once(context, correction=correction)
             errors = _spark_option_errors(generated.content)
             if not errors and self.judge:
-                review = self._review(context, generated)
+                try:
+                    review = self._review(context, generated)
+                except PipelineError as error:
+                    if error.code != "CODE_REVIEW_UNAVAILABLE":
+                        raise
+                    return generated.model_copy(
+                        update={
+                            "code_validation": "review_unavailable",
+                            "notes": [
+                                *(note for note in generated.notes if note != DISCLAIMER),
+                                "Код не проверен независимой моделью: проверка недоступна.",
+                            ],
+                        }
+                    )
                 if review.status == "PASS":
                     return generated.model_copy(
                         update={

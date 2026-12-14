@@ -15,6 +15,13 @@ function hasPendingCodeRequest(messages = []) {
   return false;
 }
 
+function specificationMatchesConversation(spec, messages = []) {
+  const saved = spec?.context_json?.messages;
+  if (!Array.isArray(saved)) return false;
+  const ids = new Set(saved.map(message => message.id));
+  return messages.filter(message => message.role === 'user').every(message => message.id && ids.has(message.id));
+}
+
 function conversationTitle(content) {
   const line = content.split('\n')[0].trim().replace(/\s+/g, ' ');
   if (line.length <= 44) return line;
@@ -111,6 +118,9 @@ export class WorkspaceController {
       if (this.state.projectId === id && !project.specifications?.length && project.analyst?.current_draft && !project.analyst?.process_graph && selectWorkspace(this.state).canBuild && hasPendingCodeRequest(project.messages)) {
         this.pendingCodeProjects.add(id);
         await this._perform('Готовим модель для проверки…', () => this._prepareRequestedCode(id));
+      } else if (this.state.projectId === id && selectWorkspace(this.state).verified && !this.state.spec?.artifacts?.length && hasPendingCodeRequest(project.messages) && specificationMatchesConversation(this.state.spec, project.messages)) {
+        const run = selectWorkspace(this.state).run;
+        await this._perform('Готовим и проверяем PySpark-код…', () => this._generateVerifiedCode(id, this.state.specId, run.id));
       }
     } catch (error) {
       if (read === this.projectRead) this._set({ error: errorText(error), loadingProject: false });
@@ -256,21 +266,30 @@ export class WorkspaceController {
     }
     if (run?.status !== 'FINISHED') throw new Error('Проверка модели ещё не завершилась. Откройте результат проверки позже.');
     if (run.result_json?.status !== 'PROPERTY_HOLDS') throw new Error('Проверка модели не прошла. Откройте результат проверки: код не создавался.');
+    await this._generateVerifiedCode(projectId, built.id, run.id);
+  }
+  async _generateVerifiedCode(projectId, specId, runId) {
     this._set({ busy: 'Готовим и проверяем PySpark-код…' });
-    const key = `${built.id}:${run.id}`;
-    const requestId = this.generationIds.get(key) || this.uuid();
+    const key = `${specId}:${runId}`;
+    let savedId;
+    try { savedId = this.storage?.getItem(`pipeline:generation:${key}`); } catch { /* optional storage */ }
+    const requestId = this.generationIds.get(key) || savedId || this.uuid();
     this.generationIds.set(key, requestId);
+    try { this.storage?.setItem(`pipeline:generation:${key}`, requestId); } catch { /* optional storage */ }
     let generated;
     try {
-      generated = await this.api(`/specifications/${built.id}/generate`, { method: 'POST', body: { request_id: requestId } });
+      generated = await this.api(`/specifications/${specId}/generate`, { method: 'POST', body: { request_id: requestId } });
     } catch (error) {
-      if (error.code && !['GENERATION_IN_PROGRESS', 'VERIFICATION_REQUIRED', 'STORAGE_ERROR'].includes(error.code)) this.generationIds.delete(key);
+      if (error.code && !['GENERATION_IN_PROGRESS', 'VERIFICATION_REQUIRED', 'STORAGE_ERROR'].includes(error.code)) {
+        this.generationIds.delete(key);
+        try { this.storage?.removeItem(`pipeline:generation:${key}`); } catch { /* optional storage */ }
+      }
       throw error;
     }
     this._set({ generated });
     this.pendingCodeProjects.delete(projectId);
     try {
-      const [updated, project] = await Promise.all([this.api(`/specifications/${built.id}`), this.api(`/projects/${projectId}`)]);
+      const [updated, project] = await Promise.all([this.api(`/specifications/${specId}`), this.api(`/projects/${projectId}`)]);
       this._set({ spec: updated, project });
     } catch { /* The generated artifact is already available in state. */ }
   }

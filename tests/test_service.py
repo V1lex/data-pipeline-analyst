@@ -12,6 +12,17 @@ from test_storage import verified
 pytestmark = pytest.mark.postgres
 
 
+def test_persists_code_and_review_status_when_reviewer_is_unavailable(repository):
+    _, spec, _ = verified(repository)
+    generator = PySparkGenerator(
+        FakeLlm(completion()), judge=FakeLlm(PipelineError("LLM_TIMEOUT", "timeout"))
+    )
+    result = GenerationService(repository, generator).generate(spec, uuid4())
+    assert result.code_validation == "review_unavailable"
+    assert repository.get_artifact(spec, result.artifact_id).content == result.content
+    assert repository.list_artifacts(spec)[0]["code_validation"] == "review_unavailable"
+
+
 def test_retry_returns_same_persisted_file_and_regeneration_keeps_both(repository):
     _, spec, _ = verified(repository)
     client = FakeLlm(completion(), completion())

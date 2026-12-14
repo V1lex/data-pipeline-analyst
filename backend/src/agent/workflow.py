@@ -6,7 +6,6 @@ from pathlib import Path
 
 from pipeline_generator.errors import PipelineError
 
-from agent.analyst.models import ChatMessage, Role
 from agent.analyst.session import AnalystSession
 
 
@@ -371,38 +370,21 @@ class AnalystWorkflow:
                     "REQUIREMENTS_INCOMPLETE",
                     "Ответьте на вопросы аналитика и согласуйте предложения перед созданием версии.",
                 )
-            agreed = {
-                "draft": session.current_draft,
-                "parameters": [p.model_dump(mode="json") for p in report.confirmed_parameters],
-            }
-            history = session.get_history() + [
-                ChatMessage(
-                    role=Role.SYSTEM,
-                    content="Актуальные согласованные параметры. Сохрани значения, ID шагов и формулы: "
-                    + json.dumps(agreed, ensure_ascii=False),
-                )
-            ]
-            if sources:
-                history.append(ChatMessage(role=Role.SYSTEM, content=source_context(sources)))
             from pipeline_spec.models import PipelineSpecification
+
+            from agent.analyst.out_of_scope import OutOfScopeError, check_dialogue_scope
+            from agent.pipeline_formal_model import formalize_pipeline
 
             raw = dict(session.current_draft)
             raw.setdefault("version", "1.0.0")
             raw.setdefault("metadata", {"id": "draft", "name": "Draft"})
             approved_spec = PipelineSpecification.model_validate(raw)
             messages = self.repository.list_messages(project_id)
-            spec = self.builder.build_from_approved_draft(approved_spec, history)
+            scope = check_dialogue_scope([m["content"] for m in messages if m["role"] == "user"])
+            if not scope.is_in_scope:
+                raise OutOfScopeError(scope.reason)
+            spec = approved_spec.model_copy(update={"formal_model": formalize_pipeline(approved_spec)})
             validate_source_context(spec, sources)
-            approved = approved_spec.model_dump(mode="json", by_alias=True)
-            actual = spec.model_dump(mode="json", by_alias=True)
-            protected = ["sources", "steps", "sinks"]
-            if "constraints" in session.current_draft:
-                protected.append("constraints")
-            if any(actual[field] != approved[field] for field in protected):
-                raise PipelineError(
-                    "LLM_INVALID_RESPONSE",
-                    "Модель изменила согласованные параметры. Создайте спецификацию повторно; требования сохранены.",
-                )
             requirements = "\n".join(m["content"] for m in messages if m["role"] == "user")
             spec_id = self.repository.create_specification(
                 project_id,

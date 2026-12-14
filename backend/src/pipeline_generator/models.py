@@ -79,7 +79,7 @@ class GeneratedCode(BaseModel):
     notes: list[str]
     provider: str
     model: str
-    code_validation: Literal["not_performed", "llm_reviewed"] = "not_performed"
+    code_validation: Literal["not_performed", "llm_reviewed", "review_unavailable"] = "not_performed"
 
 
 class GeneratedArtifact(GeneratedCode):

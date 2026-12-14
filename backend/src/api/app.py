@@ -87,9 +87,23 @@ def create_app(*, repository=None, analyst_client=None, builder=None, generation
         def complete(self, *args, **kwargs):
             return providers()[2].complete(*args, **kwargs)
 
+    @lru_cache(maxsize=1)
+    def review_provider():
+        if generation_client is not None:
+            return generation_client
+        from agent.analyst.polza import PolzaLLMClient
+
+        return PolzaLLMClient(model_name=providers()[2].model_name, timeout_seconds=float(os.getenv("POLZA_REVIEW_TIMEOUT", "45")))
+
+    class LazyReviewClient:
+        def complete(self, *args, **kwargs):
+            return review_provider().complete(*args, **kwargs)
+
     @asynccontextmanager
     async def lifespan(app):
         yield
+        if review_provider.cache_info().currsize and generation_client is None:
+            review_provider().close()
         if document_provider.cache_info().currsize and analyst_client is None:
             document_provider().close()
         if cached_providers.cache_info().currsize and analyst_client is None:
@@ -486,7 +500,7 @@ def create_app(*, repository=None, analyst_client=None, builder=None, generation
     def generate(spec_id: UUID, body: GenerationRequest):
         # Enforce the verification gate before touching the provider.
         repo().load_verified_context(spec_id)
-        return GenerationService(repo(), PySparkGenerator(LazyGenerationClient(), judge=LazyGenerationClient())).generate(
+        return GenerationService(repo(), PySparkGenerator(LazyGenerationClient(), judge=LazyReviewClient())).generate(
             spec_id, body.request_id
         )
 

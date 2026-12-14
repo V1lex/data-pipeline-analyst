@@ -180,6 +180,19 @@ def test_polza_connect_timeout_is_distinct_from_slow_response():
     assert "private" not in str(exc.value)
 
 
+def test_review_client_can_use_a_shorter_timeout_without_changing_main_client():
+    from agent.analyst.polza import PolzaLLMClient
+
+    main = PolzaLLMClient(api_key="test", timeout_seconds=120)
+    reviewer = PolzaLLMClient(api_key="test", timeout_seconds=45)
+    try:
+        assert main.client.timeout.read == 120
+        assert reviewer.client.timeout.read == 45
+    finally:
+        main.close()
+        reviewer.close()
+
+
 def test_specification_builder_uses_polza_json_client():
     from agent.analyst.specification_builder import BUILDER_SYSTEM_INSTRUCTION, SpecificationBuilder
 

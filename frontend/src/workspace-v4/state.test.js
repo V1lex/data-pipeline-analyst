@@ -114,6 +114,53 @@ test('opening an unfinished complete code request resumes automatically', async 
   assert.equal(store.getSnapshot().generated?.filename, 'result.py');
 });
 
+test('opening a verified specification without a file resumes generation without rebuilding or rechecking', async () => {
+  const calls = [];
+  const project = { id: 'p1', messages: [{ id: 'u1', role: 'user', content: 'Подготовь PySpark-код' }], specifications: [{ id: 's1' }], analyst: { state: 'draft_complete', current_draft: { steps: [] }, last_response: { is_complete: true } } };
+  const api = async (path, options = {}) => {
+    calls.push(`${options.method || 'GET'} ${path}`);
+    if (path === '/projects/p1') return project;
+    if (path === '/specifications/s1') return { ...verified(), context_json: { ...verified().context_json, messages: [{ id: 'u1', role: 'user' }] } };
+    if (path === '/specifications/s1/generate') return { spec_id: 's1', filename: 'result.py' };
+    throw new Error(path);
+  };
+  const store = new WorkspaceController({ api, uuid: () => 'request-1', wait: async () => {} });
+  await store.selectProject('p1');
+  assert.equal(store.getSnapshot().generated?.filename, 'result.py');
+  assert.ok(!calls.some(call => call.includes('/build') || call.includes('/verify')));
+});
+
+test('does not resume an older specification after user requirements change', async () => {
+  let generated = false;
+  const project = { id: 'p1', messages: [{ id: 'u1', role: 'user', content: 'Подготовь PySpark' }, { id: 'u2', role: 'user', content: 'Поменяй фильтр' }], specifications: [{ id: 's1' }], analyst: {} };
+  const spec = { ...verified(), context_json: { ...verified().context_json, messages: [{ id: 'u1', role: 'user' }] } };
+  const api = async path => {
+    if (path === '/projects/p1') return project;
+    if (path === '/specifications/s1') return spec;
+    if (path.endsWith('/generate')) { generated = true; return {}; }
+    throw new Error(path);
+  };
+  await new WorkspaceController({ api, uuid: () => 'request-1' }).selectProject('p1');
+  assert.equal(generated, false);
+});
+
+test('resuming after a network interruption reuses the same generation request', async () => {
+  const saved = new Map();
+  const storage = { getItem: key => saved.get(key), setItem: (key, value) => saved.set(key, value), removeItem: key => saved.delete(key) };
+  const project = { id: 'p1', messages: [{ id: 'u1', role: 'user', content: 'Подготовь PySpark' }], specifications: [{ id: 's1' }], analyst: {} };
+  const spec = { ...verified(), context_json: { ...verified().context_json, messages: [{ id: 'u1', role: 'user' }] } };
+  const ids = [];
+  const api = async (path, options = {}) => {
+    if (path === '/projects/p1') return project;
+    if (path === '/specifications/s1') return spec;
+    if (path.endsWith('/generate')) { ids.push(options.body.request_id); if (ids.length === 1) throw new Error('network'); return { spec_id: 's1', filename: 'result.py' }; }
+    throw new Error(path);
+  };
+  await new WorkspaceController({ api, storage, uuid: () => 'first-id' }).selectProject('p1');
+  await new WorkspaceController({ api, storage, uuid: () => 'second-id' }).selectProject('p1');
+  assert.deepEqual(ids, ['first-id', 'first-id']);
+});
+
 test('requested PySpark automatically builds, verifies and generates after a complete draft', async () => {
   const calls = [];
   const project = { id: 'p1', name: 'Test', messages: [], specifications: [], analyst: { state: 'draft_complete', current_draft: { steps: [{ id: 'read' }] }, last_response: { is_complete: true } } };

@@ -93,6 +93,7 @@ export default function ContextualArtifacts({
             <li className="pa-artifacts__item" key={artifact.id}>
               {artifact.answer && <div className="pa-artifacts__answer"><p>{artifact.answer}</p><small>Это описание сгенерированного кода; результат появится после его выполнения.</small></div>}
               {(artifact.codeValidation || artifact.code_validation) === 'llm_reviewed' && <p>Код проверен отдельным запросом к языковой модели. Проверка не гарантирует корректность и не заменяет тестирование.</p>}
+              {(artifact.codeValidation || artifact.code_validation) === 'review_unavailable' && <p role="status">Не удалось проверить код независимой моделью. Код доступен как непроверенный черновик.</p>}
               <CodeFile artifact={artifact}/>
             </li>
           ))}

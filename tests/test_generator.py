@@ -98,15 +98,23 @@ def test_judge_issues_trigger_regeneration_and_second_review():
 
 
 def test_judge_failure_or_unavailability_never_issues_unreviewed_code():
-    for judge_response in [
-        review("FAIL", ["Ошибка"]),
-        completion("not json"),
-        PipelineError("LLM_TIMEOUT", "timeout"),
-    ]:
+    for judge_response in [review("FAIL", ["Ошибка"])]:
         author = FakeLlm(completion())
         judge = FakeLlm(judge_response)
         with pytest.raises(PipelineError):
             PySparkGenerator(author, judge=judge, max_attempts=1, retry_delay=0).generate(context())
+
+
+@pytest.mark.parametrize(
+    "judge_response", [completion("not json"), PipelineError("LLM_TIMEOUT", "timeout")]
+)
+def test_keeps_generated_code_when_independent_review_is_unavailable(judge_response):
+    result = PySparkGenerator(
+        FakeLlm(completion()), judge=FakeLlm(judge_response), max_attempts=1, retry_delay=0
+    ).generate(context())
+    assert result.content == "from pyspark.sql import SparkSession\n"
+    assert result.code_validation == "review_unavailable"
+    assert any("не проверен" in note.lower() for note in result.notes)
 
 
 def test_success_retains_exact_context_and_disclaimer():

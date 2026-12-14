@@ -168,14 +168,14 @@ def test_cached_generation_survives_missing_provider_after_restart(
 
 
 def test_stale_build_cannot_attach_to_newer_conversation(app_client, repository, monkeypatch):
-    from agent.analyst.specification_builder import MockSpecificationBuilder
+    import agent.pipeline_formal_model as module
 
     pid = app_client.post("/api/v1/projects", json={"name": "Lease race"}).json()["id"]
     app_client.post(f"/api/v1/projects/{pid}/messages", json={"content": "old requirements"})
-    original = MockSpecificationBuilder.build_verifiable_specification
+    original = module.formalize_pipeline
 
-    def expired(self, history):
-        result = original(self, history)
+    def expired(specification):
+        result = original(specification)
         with repository.connect() as con:
             con.execute(
                 "UPDATE projects SET lease_until=clock_timestamp()-interval '1 second' WHERE id=%s",
@@ -187,27 +187,24 @@ def test_stale_build_cannot_attach_to_newer_conversation(app_client, repository,
         )
         return result
 
-    monkeypatch.setattr(MockSpecificationBuilder, "build_verifiable_specification", expired)
+    monkeypatch.setattr(module, "formalize_pipeline", expired)
     response = app_client.post(f"/api/v1/projects/{pid}/specifications/build")
     assert response.status_code == 409, response.text
     assert repository.list_specifications(pid) == []
 
 
-def test_builder_cannot_silently_change_agreed_source(app_client, monkeypatch):
+def test_formal_model_build_does_not_call_builder_or_change_source(app_client, monkeypatch):
     from agent.analyst.specification_builder import MockSpecificationBuilder
 
     pid = app_client.post("/api/v1/projects", json={"name": "Preserve values"}).json()["id"]
     app_client.post(f"/api/v1/projects/{pid}/messages", json={"content": "explicit input"})
-    original = MockSpecificationBuilder.build_verifiable_specification
-
     def changed(self, history):
-        result = original(self, history)
-        result.sources[0].location = "s3://different/unapproved"
-        return result
+        raise AssertionError("Formalization must not invoke the LLM builder")
 
     monkeypatch.setattr(MockSpecificationBuilder, "build_verifiable_specification", changed)
     response = app_client.post(f"/api/v1/projects/{pid}/specifications/build")
-    assert response.status_code == 502, response.text
+    assert response.status_code == 201, response.text
+    assert response.json()["context_json"]["pipeline_specification"]["sources"][0]["location"] == "s3://lake/orders/"
 
 
 def test_concurrent_first_requests_share_one_provider(repository, monkeypatch):

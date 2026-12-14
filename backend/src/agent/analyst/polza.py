@@ -17,12 +17,13 @@ logger = logging.getLogger(__name__)
 
 
 class PolzaLLMClient(BaseLLMClient):
-    def __init__(self, api_key=None, model_name=None, client=None):
+    def __init__(self, api_key=None, model_name=None, client=None, *, timeout_seconds=None):
         self.api_key = api_key if api_key is not None else os.getenv("POLZA_API_KEY", "")
         if not self.api_key.strip():
             raise ValueError("POLZA_API_KEY is not configured")
         self.model_name = model_name or os.getenv("POLZA_MODEL", DEFAULT_POLZA_MODEL)
-        self.client = client or httpx.Client(timeout=float(os.getenv("POLZA_TIMEOUT", "60")))
+        timeout = float(timeout_seconds if timeout_seconds is not None else os.getenv("POLZA_TIMEOUT", "60"))
+        self.client = client or httpx.Client(timeout=timeout)
 
     def _request(self, messages, *, has_pdf=False):
         payload = {
