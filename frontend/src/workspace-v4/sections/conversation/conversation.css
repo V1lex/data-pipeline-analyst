@@ -161,13 +161,17 @@
   overflow-wrap: anywhere;
 }
 
-.pa-conversation__busy-dot {
-  flex: 0 0 5px;
-  width: 5px;
-  height: 5px;
+.pa-conversation__busy-spinner {
+  flex: 0 0 18px;
+  width: 18px;
+  height: 18px;
+  border: 2px solid #d8d6d0;
+  border-top-color: currentColor;
   border-radius: 50%;
-  background: currentColor;
+  animation: pa-conversation-spin 0.8s linear infinite;
 }
+
+@keyframes pa-conversation-spin { to { transform: rotate(360deg); } }
 
 .pa-conversation__loading {
   padding-top: 28px;

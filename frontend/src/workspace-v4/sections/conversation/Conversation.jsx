@@ -222,8 +222,8 @@ export default function Conversation({
               )}
               {busy && (
                 <div className="pa-conversation__busy" role="status">
-                  <span className="pa-conversation__busy-dot" aria-hidden="true"/>
-                  <span>{busy}</span>
+                  <span className="pa-conversation__busy-spinner" aria-hidden="true"/>
+                  <span className={busy === 'Аналитик отвечает…' ? 'pa-conversation__sr-only' : undefined}>{busy}</span>
                 </div>
               )}
             </>
