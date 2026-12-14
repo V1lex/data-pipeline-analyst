@@ -90,6 +90,30 @@ function verified(id = 's1', project_id = 'p1') {
   return { id, project_id, version: 1, status: 'APPROVED', context_json: { pipeline_specification: { steps: [{ id: 'read' }] } }, artifacts: [], verifications: [{ id: 'run1', status: 'FINISHED', result_json: { status: 'PROPERTY_HOLDS', engine: 'TLC' } }] };
 }
 
+test('complete draft without questions can proceed despite a pessimistic model flag', () => {
+  const project = { analyst: { state: 'draft_complete', last_response: { is_complete: false, clarification_questions: [] } } };
+  assert.equal(selectWorkspace({ project }).canBuild, true);
+  project.analyst.last_response.clarification_questions = [{ question: 'Уточните источник' }];
+  assert.equal(selectWorkspace({ project }).canBuild, false);
+});
+
+test('opening an unfinished complete code request resumes automatically', async () => {
+  let built = false;
+  const project = { id: 'p1', messages: [{ role: 'user', content: 'Подготовь PySpark-код' }], specifications: [], analyst: { state: 'draft_complete', current_draft: { steps: [] }, last_response: { is_complete: false, clarification_questions: [] } } };
+  const api = async (path, options = {}) => {
+    if (path === '/projects/p1') return project;
+    if (path === '/projects/p1/specifications/build') { built = true; return { id: 's1', status: 'DRAFT' }; }
+    if (path.endsWith('/approve') || path.endsWith('/verify')) return {};
+    if (path === '/specifications/s1') return verified();
+    if (path.endsWith('/generate')) return { spec_id: 's1', filename: 'result.py' };
+    throw new Error(path);
+  };
+  const store = new WorkspaceController({ api, uuid: () => 'request-1', wait: async () => {} });
+  await store.selectProject('p1');
+  assert.equal(built, true);
+  assert.equal(store.getSnapshot().generated?.filename, 'result.py');
+});
+
 test('requested PySpark automatically builds, verifies and generates after a complete draft', async () => {
   const calls = [];
   const project = { id: 'p1', name: 'Test', messages: [], specifications: [], analyst: { state: 'draft_complete', current_draft: { steps: [{ id: 'read' }] }, last_response: { is_complete: true } } };

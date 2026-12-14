@@ -47,6 +47,25 @@ def test_analyst_code_is_not_published_as_a_verified_artifact(repository):
         assert "print(1)" not in project["messages"][-1]["content"]
 
 
+def test_complete_draft_without_questions_can_build_despite_model_flag(repository):
+    from agent.analyst.specification_builder import MockSpecificationBuilder
+    from api.app import create_app
+
+    builder = MockSpecificationBuilder()
+    spec = builder.build_verifiable_specification([])
+
+    class ModelWithPessimisticFlag:
+        def generate_response(self, **kwargs):
+            return AnalystResponse(message="Черновик готов", is_complete=False, draft=spec.model_dump(mode="json", by_alias=True))
+
+    with TestClient(create_app(auth_required=False, repository=repository, analyst_client=ModelWithPessimisticFlag(), builder=builder, generation_client=CodeModel())) as client:
+        project_id = client.post("/api/v1/projects", json={"name": "complete draft"}).json()["id"]
+        message = client.post(f"/api/v1/projects/{project_id}/messages", json={"content": "Подготовь PySpark"})
+        assert message.json()["state"] == "draft_complete"
+        built = client.post(f"/api/v1/projects/{project_id}/specifications/build")
+        assert built.status_code == 201, built.text
+
+
 @pytest.fixture
 def app_client(repository):
     from agent.analyst.specification_builder import MockSpecificationBuilder

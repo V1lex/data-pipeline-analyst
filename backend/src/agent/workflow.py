@@ -365,7 +365,7 @@ class AnalystWorkflow:
             if (
                 not report.is_complete
                 or not session.last_response
-                or not session.last_response.is_complete
+                or session.last_response.clarification_questions
             ):
                 raise PipelineError(
                     "REQUIREMENTS_INCOMPLETE",

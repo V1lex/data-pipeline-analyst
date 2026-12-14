@@ -2,6 +2,18 @@ import { request, errorText } from '../api/client.js';
 
 const SELECTION_KEY = 'pipeline:last-conversation';
 const isDocument = file => /\.(pdf|png|jpe?g|webp|txt|md)$/i.test(file.name);
+const codeRequest = /(?:pyspark|пайспарк|(?:сгенерируй|напиши|подготовь|создай|сделай).{0,40}(?:код|скрипт)|где\s+(?:мой\s+)?(?:код|скрипт))/i;
+const cancelCodeRequest = /(?:не (?:нужен|нужно|создавай|генерируй).{0,30}(?:код|скрипт)|без (?:кода|скрипта))/i;
+
+function hasPendingCodeRequest(messages = []) {
+  for (const message of [...messages].reverse()) {
+    if (message.role !== 'user') continue;
+    const text = message.content || '';
+    if (cancelCodeRequest.test(text)) return false;
+    if (codeRequest.test(text)) return true;
+  }
+  return false;
+}
 
 function conversationTitle(content) {
   const line = content.split('\n')[0].trim().replace(/\s+/g, ' ');
@@ -20,7 +32,7 @@ export function selectWorkspace(state) {
     snapshot, run, verdict, pending,
     pipeline: state.specId ? state.spec?.context_json?.pipeline_specification || null : snapshot.current_draft || null,
     verified: state.spec?.status === 'APPROVED' && run?.status === 'FINISHED' && verdict?.status === 'PROPERTY_HOLDS',
-    canBuild: snapshot.state === 'draft_complete' && snapshot.last_response?.is_complete === true,
+    canBuild: snapshot.state === 'draft_complete' && Boolean(snapshot.last_response) && !(snapshot.last_response.clarification_questions || []).length,
   };
 }
 
@@ -96,6 +108,10 @@ export class WorkspaceController {
       }
       this._set({ project, loadingProject: false });
       await this.selectSpecification(project.specifications?.at(-1)?.id || null);
+      if (this.state.projectId === id && !project.specifications?.length && project.analyst?.current_draft && !project.analyst?.process_graph && selectWorkspace(this.state).canBuild && hasPendingCodeRequest(project.messages)) {
+        this.pendingCodeProjects.add(id);
+        await this._perform('Готовим модель для проверки…', () => this._prepareRequestedCode(id));
+      }
     } catch (error) {
       if (read === this.projectRead) this._set({ error: errorText(error), loadingProject: false });
     }
@@ -213,8 +229,8 @@ export class WorkspaceController {
         project: { ...previous, messages, analyst: turn.response ? { ...previous?.analyst, last_response: turn.response, state: turn.state } : previous?.analyst } });
       const project = await this.api(`/projects/${id}`);
       this._set({ project, text: '', pendingMessage: null, projects: this.state.projects.map(item => item.id === id ? { ...item, name: project.name } : item) });
-      if (/(?:не (?:нужен|нужно|создавай|генерируй).{0,30}(?:код|скрипт)|без (?:кода|скрипта))/i.test(content)) this.pendingCodeProjects.delete(id);
-      else if (/(?:pyspark|пайспарк|(?:сгенерируй|напиши|подготовь|создай|сделай).{0,40}(?:код|скрипт))/i.test(content)) this.pendingCodeProjects.add(id);
+      if (cancelCodeRequest.test(content)) this.pendingCodeProjects.delete(id);
+      else if (codeRequest.test(content)) this.pendingCodeProjects.add(id);
       if (this.pendingCodeProjects.has(id) && selectWorkspace(this.state).canBuild && project.analyst?.current_draft) {
         await this._prepareRequestedCode(id);
       }
