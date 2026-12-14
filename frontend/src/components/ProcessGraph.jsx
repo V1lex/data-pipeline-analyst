@@ -1,5 +1,5 @@
 import { useMemo } from 'react';
-import { Background, BaseEdge, Controls, EdgeLabelRenderer, MarkerType, Position, ReactFlow } from '@xyflow/react';
+import { Background, BaseEdge, Controls, EdgeLabelRenderer, MarkerType, Position, ReactFlow, getBezierPath } from '@xyflow/react';
 import { layoutProcessGraph } from '../workspace-v4/process-graph.js';
 import '@xyflow/react/dist/style.css';
 
@@ -8,15 +8,21 @@ const edgeOptions = {
   labelBgPadding: [6, 4],
   labelBgBorderRadius: 4,
   type: 'smoothstep',
+  style: { stroke: '#66645c', strokeWidth: 1.8 },
 };
 
 function RoutedEdge({ id, sourceX, sourceY, targetX, targetY, data, label, markerEnd, style }) {
   const laneX = data.laneX;
   const path = `M ${sourceX} ${sourceY} L ${sourceX} ${sourceY + 35} L ${laneX} ${sourceY + 35} L ${laneX} ${targetY - 35} L ${targetX} ${targetY - 35} L ${targetX} ${targetY}`;
-  return <><BaseEdge id={id} path={path} markerEnd={markerEnd} style={style}/>{label && <EdgeLabelRenderer><div className="pa-process-edge-label" style={{ transform: `translate(-50%, -50%) translate(${laneX}px, ${(sourceY + targetY) / 2}px)` }}>{label}</div></EdgeLabelRenderer>}</>;
+  return <><BaseEdge id={id} path={path} markerEnd={markerEnd} style={style}/>{label && <EdgeLabelRenderer><div className="pa-process-edge-label" style={{ transform: `translate(-50%, -50%) translate(${laneX}px, ${sourceY + 75}px)` }}>{label}</div></EdgeLabelRenderer>}</>;
 }
 
-const edgeTypes = { routed: RoutedEdge };
+function LocalBranch({ id, sourceX, sourceY, targetX, targetY, label, markerEnd, style }) {
+  const [path, labelX, labelY] = getBezierPath({ sourceX, sourceY, targetX, targetY, sourcePosition: Position.Bottom, targetPosition: Position.Top });
+  return <><BaseEdge id={id} path={path} markerEnd={markerEnd} style={style}/><EdgeLabelRenderer><div className="pa-process-edge-label" style={{ transform: `translate(-50%, -50%) translate(${labelX}px, ${labelY}px)` }}>{label}</div></EdgeLabelRenderer></>;
+}
+
+const edgeTypes = { routed: RoutedEdge, localBranch: LocalBranch };
 
 export default function ProcessGraph({ graph, expanded = false }) {
   const { nodes, edges } = useMemo(() => {

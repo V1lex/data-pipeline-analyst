@@ -64,3 +64,12 @@ test('routes alternatives to the same destination along separate lanes', () => {
   assert.notEqual(edges[0].id, edges[1].id);
   assert.notEqual(edges[0].data.laneX, edges[1].data.laneX);
 });
+
+test('keeps ordinary conditional branches close to their source and destination', () => {
+  const graph = { states: ['проверка', 'успех', 'ошибка'], transitions: [
+    { source: 'проверка', target: 'успех', condition: 'успешно' },
+    { source: 'проверка', target: 'ошибка', condition: 'ошибка' },
+  ] };
+  const { edges } = layoutProcessGraph(graph);
+  assert.ok(edges.every(edge => edge.type === 'localBranch'));
+});

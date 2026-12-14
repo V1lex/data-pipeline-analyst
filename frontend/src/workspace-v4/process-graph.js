@@ -47,12 +47,14 @@ export function layoutProcessGraph({ states, transitions }) {
     const source = positions.get(edge.source);
     const target = positions.get(edge.target);
     const alternatives = edges.filter(other => other.source === edge.source && other.target === edge.target).length;
-    if (edge.label || alternatives > 1 || target.y - source.y > 300) {
+    if (alternatives > 1 || target.y - source.y > 300) {
       const side = lane % 2 === 0 ? 1 : -1;
       const distance = 260 + Math.floor(lane / 2) * 260;
       edge.type = 'routed';
       edge.data = { laneX: side > 0 ? right + distance : left - distance };
       lane++;
+    } else if (edge.label) {
+      edge.type = 'localBranch';
     }
   }
   return { nodes, edges };
