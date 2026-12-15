@@ -60,15 +60,24 @@
 
 .pa-conversation__message--assistant {
   display: grid;
-  grid-template-columns: 28px minmax(0, 1fr);
-  gap: 16px;
+  grid-template-columns: 30px minmax(0, 1fr);
+  gap: 14px;
 }
 
 .pa-conversation__mark {
   display: flex;
-  align-items: flex-start;
+  align-items: center;
   justify-content: center;
-  padding-top: 3px;
+  width: 30px;
+  height: 30px;
+  border: 1.5px solid #bdbab1;
+  border-radius: 50%;
+  color: var(--pa-text, #292824);
+  background: var(--pa-surface, #fff);
+}
+
+.pa-conversation__mark svg {
+  transform: translateY(1px);
 }
 
 .pa-conversation__message-body {
@@ -379,8 +388,8 @@
   }
 
   .pa-conversation__message--assistant {
-    grid-template-columns: 24px minmax(0, 1fr);
-    gap: 12px;
+    grid-template-columns: 30px minmax(0, 1fr);
+    gap: 10px;
   }
 
   .pa-conversation__message--user {
