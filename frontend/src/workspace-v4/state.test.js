@@ -362,3 +362,19 @@ test('rename during a pending conversation read cannot restore the old title', a
   assert.equal(store.getSnapshot().project.name,'Renamed');
   assert.equal(store.getSnapshot().loadingProject,false);
 });
+
+test('generator clarification appears as chat message, not an error or code file', async () => {
+  const graph = { states: ['start', 'end'], transitions: [{ source: 'start', target: 'end' }] };
+  const project = { id: 'p1', messages: [{ role: 'assistant', content: 'План готов' }], analyst: { process_graph: graph, process_approved: true, process_verification: { status: 'PROPERTY_HOLDS' } } };
+  const api = async path => {
+    if (path === '/projects/p1/process/code') return { status: 'NEEDS_CLARIFICATION', message: 'Где хранить данные?' };
+    if (path === '/projects/p1') return { ...project, messages: [...project.messages, { role: 'assistant', content: 'Где хранить данные?' }] };
+    throw new Error(path);
+  };
+  const store = new WorkspaceController({ api });
+  store._set({ projectId: 'p1', project });
+  await store.generateApprovedCode();
+  assert.equal(store.getSnapshot().project.messages.at(-1).content, 'Где хранить данные?');
+  assert.equal(store.getSnapshot().error, '');
+  assert.equal(store.getSnapshot().project.analyst.process_code, undefined);
+});

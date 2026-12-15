@@ -510,9 +510,15 @@ def create_app(*, repository=None, analyst_client=None, builder=None, generation
     def generate(spec_id: UUID, body: GenerationRequest):
         # Enforce the verification gate before touching the provider.
         repo().load_verified_context(spec_id)
-        return GenerationService(repo(), PySparkGenerator(LazyGenerationClient(), judge=LazyReviewClient())).generate(
-            spec_id, body.request_id
-        )
+        try:
+            return GenerationService(repo(), PySparkGenerator(LazyGenerationClient(), judge=LazyReviewClient())).generate(
+                spec_id, body.request_id
+            )
+        except PipelineError as error:
+            if error.code != "NEEDS_CLARIFICATION":
+                raise
+            record = repo().get_specification(spec_id)
+            return workflow().record_code_clarification(record["project_id"], error)
 
     @app.post("/api/v1/specifications/{spec_id}/executions", status_code=202)
     def queue_execution(spec_id: UUID, body: ExecutionRequest):

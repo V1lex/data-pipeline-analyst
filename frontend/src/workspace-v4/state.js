@@ -256,6 +256,10 @@ export class WorkspaceController {
       return this._approveAndVerifyPipeline(projectId);
     });
   }
+  _appendAssistant(message) {
+    if (!message || !this.state.project) return;
+    this._set({ project: { ...this.state.project, messages: [...(this.state.project.messages || []), { role: 'assistant', content: message }] } });
+  }
   async generateApprovedCode() {
     const projectId = this.state.projectId;
     const analyst = this.state.project?.analyst;
@@ -263,6 +267,11 @@ export class WorkspaceController {
       if (!analyst.process_approved || analyst.process_verification?.status !== 'PROPERTY_HOLDS') return null;
       return this._perform('Готовим и проверяем PySpark-код…', async () => {
         const code = await this.api(`/projects/${projectId}/process/code`, { method: 'POST' });
+        if (code.status === 'NEEDS_CLARIFICATION') {
+          this._appendAssistant(code.message);
+          try { await this.refreshProjectSnapshot(projectId); } catch { /* Ответ уже виден. */ }
+          return code;
+        }
         this._set({ project: { ...this.state.project, analyst: { ...this.state.project.analyst, process_code: code } } });
         try { await this.refreshProjectSnapshot(projectId); } catch { /* Файл уже получен. */ }
         return code;
@@ -328,6 +337,11 @@ export class WorkspaceController {
       } catch (error) {
         if (error.code && !['GENERATION_IN_PROGRESS', 'VERIFICATION_REQUIRED', 'STORAGE_ERROR'].includes(error.code)) this.generationIds.delete(key);
         throw error;
+      }
+      if (generated.status === 'NEEDS_CLARIFICATION') {
+        this._appendAssistant(generated.message);
+        try { await this.refreshProjectSnapshot(this.state.projectId); } catch { /* Ответ уже виден. */ }
+        return generated;
       }
       this._set({ generated });
       // A failed history refresh must not hide the already returned saved file.

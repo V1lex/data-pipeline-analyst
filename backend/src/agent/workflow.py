@@ -324,12 +324,19 @@ class AnalystWorkflow:
                     graph = ProcessGraph.model_validate(response.process_graph)
                 except ValidationError:
                     raise PipelineError("LLM_INVALID_RESPONSE", "Не удалось построить корректную схему процесса. Повторите запрос.") from None
-                response.message = response.message.rstrip() + "\n\nСхема доступна в панели «Схема». Всё верно?"
                 response.process_graph = graph.model_dump(mode="json")
+                previous = snapshot.get("process_graph")
+                same_graph = previous is not None and ProcessGraph.model_validate(previous).model_dump(mode="json") == response.process_graph
+                if same_graph:
+                    response.message = response.message.rstrip() + "\n\nСхема не изменилась: уточнения относятся к реализации."
+                else:
+                    response.message = response.message.rstrip() + "\n\nСхема доступна в панели «Схема». Всё верно?"
                 session.history[-1].content = response.message
-                updated = session.snapshot() | {"process_graph": response.process_graph, "process_approved": False, "process_verification": None, "process_code": None}
+                updated = session.snapshot() | {"process_graph": response.process_graph, "process_approved": snapshot.get("process_approved", False) if same_graph else False, "process_verification": snapshot.get("process_verification") if same_graph else None, "process_code": None}
             elif snapshot.get("process_graph"):
-                updated |= {"process_graph": snapshot["process_graph"], "process_approved": False, "process_verification": None, "process_code": None}
+                response.message = response.message.rstrip() + "\n\nСхема пока не изменилась. Если нужно изменить шаги или переходы, опишите правки."
+                session.history[-1].content = response.message
+                updated = session.snapshot() | {"process_graph": snapshot["process_graph"], "process_approved": snapshot.get("process_approved", False), "process_verification": snapshot.get("process_verification"), "process_code": None}
             self.repository.commit_dialogue(
                 project_id,
                 lease,
@@ -396,14 +403,35 @@ class AnalystWorkflow:
             graph = ProcessGraph.model_validate(snapshot["process_graph"])
             context = VerifiedContext(
                 spec_id=project_id, spec_version=1, verification_run_id=verification["run_id"],
-                approved_requirements=("Построй PySpark по утверждённой схеме процесса. Не выдумывай внешние сервисы, пути и данные; если процесс нельзя реализовать на основании имеющихся требований, попроси уточнить. Схема: " + json.dumps(graph.model_dump(mode="json"), ensure_ascii=False)),
+                approved_requirements=("Построй PySpark по утверждённой схеме процесса. Если пользователь явно просит тестовый пример и разрешает выбрать детали самостоятельно, выбери разумные демонстрационные значения и укажи их как допущения; не выдавай их за реальные настройки. Иначе не выдумывай внешние сервисы, пути и данные: при недостатке требований попроси уточнить. Схема: " + json.dumps(graph.model_dump(mode="json"), ensure_ascii=False)),
                 messages=snapshot.get("history", []), behavioral_model=build_process_model(graph), verification_result=verification,
                 target_environment={"pyspark_version": "3.5.8", "extra_dependencies": []},
             )
-            code = generator.generate(context)
+            try:
+                code = generator.generate(context)
+            except PipelineError as error:
+                if error.code != "NEEDS_CLARIFICATION":
+                    raise
+                return self._save_clarification(project_id, lease, snapshot, error)
             snapshot["process_code"] = code.model_dump(mode="json")
             self.repository.commit_dialogue(project_id, lease, snapshot, assistant="Файл PySpark подготовлен. Его можно скачать в этом диалоге.")
             return snapshot["process_code"]
+        finally:
+            self.repository.abort_dialogue(project_id, lease)
+
+    def _save_clarification(self, project_id, lease, snapshot, error):
+        answer = str(error.details.get("answer") or "Уточните детали для подготовки кода.").strip()
+        questions = error.details.get("questions") or []
+        remaining = [q.strip() for q in questions if isinstance(q, str) and q.strip() and q.strip() not in answer]
+        message = "\n\n".join([answer, "\n".join(remaining)] if remaining else [answer])
+        snapshot["history"] = [*snapshot.get("history", []), {"role": "model", "content": message}]
+        self.repository.commit_dialogue(project_id, lease, snapshot, assistant=message)
+        return {"status": "NEEDS_CLARIFICATION", "message": message}
+
+    def record_code_clarification(self, project_id, error):
+        lease, snapshot = self.repository.begin_dialogue(project_id)
+        try:
+            return self._save_clarification(project_id, lease, snapshot, error)
         finally:
             self.repository.abort_dialogue(project_id, lease)
 

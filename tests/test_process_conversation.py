@@ -134,7 +134,7 @@ def test_failed_process_verification_explains_and_suggests_without_generating(mo
     assert call.args[2]["process_code"] is None
 
 
-def test_follow_up_invalidates_previous_process_approval():
+def test_follow_up_without_a_new_graph_preserves_tlc_but_invalidates_code():
     graph = {"states": ["Начало", "Конец"], "transitions": [{"source": "Начало", "target": "Конец"}]}
     repository, client = Mock(), Mock()
     repository.begin_dialogue.return_value = (uuid4(), {"process_graph": graph, "process_approved": True, "process_verification": {"status": "PROPERTY_HOLDS"}, "process_code": {"content": "old"}})
@@ -143,6 +143,34 @@ def test_follow_up_invalidates_previous_process_approval():
     AnalystWorkflow(repository, client, Mock()).send(uuid4(), "Измени процесс")
     saved = repository.commit_dialogue.call_args.args[2]
     assert saved["process_graph"] == graph
-    assert not saved["process_approved"]
-    assert saved["process_verification"] is None
+    assert saved["process_approved"] is True
+    assert saved["process_verification"]["status"] == "PROPERTY_HOLDS"
     assert saved["process_code"] is None
+    assert "не изменилась" in repository.commit_dialogue.call_args.kwargs["assistant"].lower()
+
+
+def test_unchanged_graph_keeps_verification_and_says_it_did_not_change():
+    graph = {"states": ["Начало", "Конец"], "transitions": [{"source": "Начало", "target": "Конец", "condition": None}]}
+    verification = {"engine": "TLC", "status": "PROPERTY_HOLDS"}
+    repository, client = Mock(), Mock()
+    repository.begin_dialogue.return_value = (uuid4(), {"process_graph": graph, "process_approved": True, "process_verification": verification})
+    repository.selected_source_files.return_value = []
+    client.generate_response.return_value = AnalystResponse(message="Для примера выберу CSV.", is_complete=False, process_graph=graph)
+    result = AnalystWorkflow(repository, client, Mock()).send(uuid4(), "Выбери формат сам")
+    saved = repository.commit_dialogue.call_args.args[2]
+    assert saved["process_approved"] is True
+    assert saved["process_verification"] == verification
+    assert "не изменилась" in result["response"]["message"].lower()
+    assert "всё верно" not in result["response"]["message"].lower()
+
+
+def test_generation_clarification_is_saved_as_an_assistant_message():
+    from pipeline_generator.errors import PipelineError
+    graph = {"states": ["Начало", "Конец"], "transitions": [{"source": "Начало", "target": "Конец"}]}
+    repository, generator = Mock(), Mock()
+    repository.begin_dialogue.return_value = (uuid4(), {"history": [], "process_graph": graph, "process_approved": True, "process_verification": {"engine": "TLC", "status": "PROPERTY_HOLDS", "run_id": str(uuid4()), "statistics": {"states_generated": 2, "distinct_states": 2, "depth": 2}}})
+    generator.generate.side_effect = PipelineError("NEEDS_CLARIFICATION", "Требования нужно уточнить.", details={"answer": "Нужно уточнить хранилище.", "questions": ["Где хранить данные?"]})
+    result = AnalystWorkflow(repository, Mock(), Mock()).generate_process_code(uuid4(), generator)
+    assert result["status"] == "NEEDS_CLARIFICATION"
+    assert "Где хранить данные?" in repository.commit_dialogue.call_args.kwargs["assistant"]
+    assert repository.commit_dialogue.call_args.args[2]["history"][-1]["role"] == "model"

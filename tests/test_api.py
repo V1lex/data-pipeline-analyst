@@ -515,3 +515,28 @@ def test_process_flow_requires_agreement_and_returns_reviewed_file(repository):
         assert code.status_code == 200, code.text
         assert code.json()["code_validation"] == "llm_reviewed"
         assert client.get(f"/api/v1/projects/{pid}").json()["analyst"]["process_code"]["content"] == "print(1)\n"
+
+
+def test_process_clarification_is_a_persisted_conversation_turn(repository):
+    from agent.analyst.specification_builder import MockSpecificationBuilder
+    from api.app import create_app
+    graph = {"states": ["Начало", "Конец"], "transitions": [{"source": "Начало", "target": "Конец"}]}
+    class ProcessModel:
+        def generate_response(self, **kwargs):
+            return AnalystResponse(message="План готов.", is_complete=False, process_graph=graph)
+    class QuestionsModel:
+        def complete(self, *args, **kwargs):
+            return Completion(text='{"status":"NEEDS_CLARIFICATION","answer":"Уточните данные.","filename":"","content":"","requirements":[],"notes":[],"questions":["Какое хранилище?"]}', finish_reason="STOP", provider="test", model="test")
+    with TestClient(create_app(auth_required=False, repository=repository, analyst_client=ProcessModel(), builder=MockSpecificationBuilder(), generation_client=QuestionsModel())) as client:
+        pid = client.post("/api/v1/projects", json={"name": "clarification"}).json()["id"]
+        assert client.post(f"/api/v1/projects/{pid}/messages", json={"content": "Построй процесс"}).status_code == 200
+        assert client.post(f"/api/v1/projects/{pid}/process/verify").json()["status"] == "PROPERTY_HOLDS"
+        result = client.post(f"/api/v1/projects/{pid}/process/code")
+        assert result.status_code == 200, result.text
+        assert result.json()["status"] == "NEEDS_CLARIFICATION"
+        assert "Какое хранилище?" in client.get(f"/api/v1/projects/{pid}").json()["messages"][-1]["content"]
+        followup = client.post(f"/api/v1/projects/{pid}/messages", json={"content": "Это тест, выбери сам"})
+        assert followup.status_code == 200, followup.text
+        project = client.get(f"/api/v1/projects/{pid}").json()
+        assert project["analyst"]["process_approved"] is True
+        assert project["analyst"]["process_verification"]["status"] == "PROPERTY_HOLDS"

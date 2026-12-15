@@ -29,7 +29,7 @@ export default function WorkflowActions({ state, view, onApprove, onGenerate, on
   if (!draft && !verified && !failed) return null;
   return <div className="pa-workflow" aria-label="Согласование схемы">
     {draft && <><p>Проверьте схему. Всё верно?</p><div className="pa-inspector-actions"><button className="pa-button pa-button--primary" disabled={!!state.busy} onClick={onApprove}>Да, я согласен</button><button className="pa-button" disabled={!!state.busy} onClick={onEdit}>Нет, хочу внести правки</button></div></>}
-    {verified && <><p>Проверка TLC завершилась успешно. Она проверяет модель переходов, а не корректность данных и кода.</p>{!hasCode && <button className="pa-button pa-button--primary" disabled={!!state.busy} onClick={onGenerate}>Получить код</button>}</>}
+    {verified && <>{!process && <p>Проверка TLC завершилась успешно. Она проверяет модель переходов, а не корректность данных и кода.</p>}{!hasCode && <button className="pa-button pa-button--primary" disabled={!!state.busy} onClick={onGenerate}>Получить код</button>}</>}
     {failed && <><p>{['PROPERTY_VIOLATED', 'PROPERTY_UNREACHABLE', 'MODEL_INVALID'].includes(verification.status) ? 'Проверка обнаружила проблему в модели. Опишите необходимые правки в чате.' : 'Проверку не удалось завершить. Попробуйте ещё раз.'}</p>{feedback && <p>{feedback}</p>}<button className="pa-button" disabled={!!state.busy} onClick={process ? onApprove : onEdit}>{process ? 'Повторить проверку' : 'Внести правки'}</button></>}
   </div>;
 }

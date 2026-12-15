@@ -4,6 +4,7 @@ import Conversation from './workspace-v4/sections/conversation/Conversation.jsx'
 import ContextDrawer from './workspace-v4/sections/context-drawer/ContextDrawer.jsx';
 import ContextualArtifacts from './workspace-v4/sections/contextual-artifacts/ContextualArtifacts.jsx';
 import { WorkspaceController, selectWorkspace } from './workspace-v4/state.js';
+import { installGraphDragRecovery } from './workspace-v4/graph-drag-recovery.js';
 import { SchemaPanel } from './workspace-v4/Inspector.jsx';
 import WorkflowActions from './workspace-v4/WorkflowActions.jsx';
 import { Icon } from './workspace-v4/icons.jsx';
@@ -36,6 +37,7 @@ function Workspace({ user, onUpdated, onLogout, onSignedOut }) {
   const modal = Boolean((drawer && narrowDrawer) || (navigationOpen && narrowNavigation));
 
   useEffect(() => { void store.loadProjects({restore:true}); },[store]);
+  useEffect(() => installGraphDragRecovery(window), []);
   useEffect(() => {
     if (!view.pending || !state.specId) return;
     const timer = setInterval(() => void store.refreshVerification(),1800);
