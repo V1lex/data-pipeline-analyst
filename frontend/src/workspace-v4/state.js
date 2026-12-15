@@ -2,19 +2,6 @@ import { request, errorText } from '../api/client.js';
 
 const SELECTION_KEY = 'pipeline:last-conversation';
 const isDocument = file => /\.(pdf|png|jpe?g|webp|txt|md)$/i.test(file.name);
-const codeRequest = /(?:pyspark|пайспарк|(?:сгенерируй|напиши|подготовь|создай|сделай).{0,40}(?:код|скрипт)|где\s+(?:мой\s+)?(?:код|скрипт))/i;
-const cancelCodeRequest = /(?:не (?:нужен|нужно|создавай|генерируй).{0,30}(?:код|скрипт)|без (?:кода|скрипта))/i;
-
-function hasPendingCodeRequest(messages = []) {
-  for (const message of [...messages].reverse()) {
-    if (message.role !== 'user') continue;
-    const text = message.content || '';
-    if (cancelCodeRequest.test(text)) return false;
-    if (codeRequest.test(text)) return true;
-  }
-  return false;
-}
-
 function specificationMatchesConversation(spec, messages = []) {
   const saved = spec?.context_json?.messages;
   if (!Array.isArray(saved)) return false;
@@ -55,7 +42,6 @@ export class WorkspaceController {
     this.deletedProjectIds = new Set();
     this.specRead = 0;
     this.generationIds = new Map();
-    this.pendingCodeProjects = new Set();
     this.state = {
       projects: [], projectId: null, project: null, specId: null, spec: null,
       text: '', busy: '', error: '', pendingMessage: null, generated: null, attachments: [],
@@ -114,14 +100,8 @@ export class WorkspaceController {
         if (current) project.name = current.name;
       }
       this._set({ project, loadingProject: false });
-      await this.selectSpecification(project.specifications?.at(-1)?.id || null);
-      if (this.state.projectId === id && !project.specifications?.length && project.analyst?.current_draft && !project.analyst?.process_graph && selectWorkspace(this.state).canBuild && hasPendingCodeRequest(project.messages)) {
-        this.pendingCodeProjects.add(id);
-        await this._perform('Готовим модель для проверки…', () => this._prepareRequestedCode(id));
-      } else if (this.state.projectId === id && selectWorkspace(this.state).verified && !this.state.spec?.artifacts?.length && hasPendingCodeRequest(project.messages) && specificationMatchesConversation(this.state.spec, project.messages)) {
-        const run = selectWorkspace(this.state).run;
-        await this._perform('Готовим и проверяем PySpark-код…', () => this._generateVerifiedCode(id, this.state.specId, run.id));
-      }
+      await this.selectSpecification(project.analyst?.process_graph ? null : project.specifications?.at(-1)?.id || null);
+      if (this.state.spec && Array.isArray(this.state.spec.context_json?.messages) && !specificationMatchesConversation(this.state.spec, project.messages)) await this.selectSpecification(null);
     } catch (error) {
       if (read === this.projectRead) this._set({ error: errorText(error), loadingProject: false });
     }
@@ -152,7 +132,6 @@ export class WorkspaceController {
       await this.api(`/projects/${id}`, { method: 'DELETE' });
       ++this.projectsRevision;
       this.deletedProjectIds.add(id);
-      this.pendingCodeProjects.delete(id);
       const patch = { projects: this.state.projects.filter(project => project.id !== id) };
       if (this.state.projectId === id) {
         ++this.projectRead;
@@ -239,15 +218,10 @@ export class WorkspaceController {
         project: { ...previous, messages, analyst: turn.response ? { ...previous?.analyst, last_response: turn.response, state: turn.state } : previous?.analyst } });
       const project = await this.api(`/projects/${id}`);
       this._set({ project, text: '', pendingMessage: null, projects: this.state.projects.map(item => item.id === id ? { ...item, name: project.name } : item) });
-      if (cancelCodeRequest.test(content)) this.pendingCodeProjects.delete(id);
-      else if (codeRequest.test(content)) this.pendingCodeProjects.add(id);
-      if (this.pendingCodeProjects.has(id) && selectWorkspace(this.state).canBuild && project.analyst?.current_draft) {
-        await this._prepareRequestedCode(id);
-      }
       return project;
     });
   }
-  async _prepareRequestedCode(projectId) {
+  async _approveAndVerifyPipeline(projectId) {
     this._set({ busy: 'Готовим модель для проверки…' });
     const built = await this.api(`/projects/${projectId}/specifications/build`, { method: 'POST' });
     ++this.specRead;
@@ -265,33 +239,36 @@ export class WorkspaceController {
       await this.wait(2000);
     }
     if (run?.status !== 'FINISHED') throw new Error('Проверка модели ещё не завершилась. Откройте результат проверки позже.');
-    if (run.result_json?.status !== 'PROPERTY_HOLDS') throw new Error('Проверка модели не прошла. Откройте результат проверки: код не создавался.');
-    await this._generateVerifiedCode(projectId, built.id, run.id);
+
+    return spec;
   }
-  async _generateVerifiedCode(projectId, specId, runId) {
-    this._set({ busy: 'Готовим и проверяем PySpark-код…' });
-    const key = `${specId}:${runId}`;
-    let savedId;
-    try { savedId = this.storage?.getItem(`pipeline:generation:${key}`); } catch { /* optional storage */ }
-    const requestId = this.generationIds.get(key) || savedId || this.uuid();
-    this.generationIds.set(key, requestId);
-    try { this.storage?.setItem(`pipeline:generation:${key}`, requestId); } catch { /* optional storage */ }
-    let generated;
-    try {
-      generated = await this.api(`/specifications/${specId}/generate`, { method: 'POST', body: { request_id: requestId } });
-    } catch (error) {
-      if (error.code && !['GENERATION_IN_PROGRESS', 'VERIFICATION_REQUIRED', 'STORAGE_ERROR'].includes(error.code)) {
-        this.generationIds.delete(key);
-        try { this.storage?.removeItem(`pipeline:generation:${key}`); } catch { /* optional storage */ }
+  async approveAndVerify() {
+    const projectId = this.state.projectId;
+    if (!projectId || this.state.loadingProject) return null;
+    const process = this.state.project?.analyst?.process_graph;
+    if (!process && !selectWorkspace(this.state).canBuild) return null;
+    return this._perform('Проверяем схему…', async () => {
+      if (process) {
+        const verification = await this.api(`/projects/${projectId}/process/verify`, { method: 'POST' });
+        await this.refreshProjectSnapshot(projectId);
+        return verification;
       }
-      throw error;
+      return this._approveAndVerifyPipeline(projectId);
+    });
+  }
+  async generateApprovedCode() {
+    const projectId = this.state.projectId;
+    const analyst = this.state.project?.analyst;
+    if (analyst?.process_graph) {
+      if (!analyst.process_approved || analyst.process_verification?.status !== 'PROPERTY_HOLDS') return null;
+      return this._perform('Готовим и проверяем PySpark-код…', async () => {
+        const code = await this.api(`/projects/${projectId}/process/code`, { method: 'POST' });
+        this._set({ project: { ...this.state.project, analyst: { ...this.state.project.analyst, process_code: code } } });
+        try { await this.refreshProjectSnapshot(projectId); } catch { /* Файл уже получен. */ }
+        return code;
+      });
     }
-    this._set({ generated });
-    this.pendingCodeProjects.delete(projectId);
-    try {
-      const [updated, project] = await Promise.all([this.api(`/specifications/${specId}`), this.api(`/projects/${projectId}`)]);
-      this._set({ spec: updated, project });
-    } catch { /* The generated artifact is already available in state. */ }
+    return this.generate();
   }
   async openRevision(spec) {
     const projectId = this.state.projectId;

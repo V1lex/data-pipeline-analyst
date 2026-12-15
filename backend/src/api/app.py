@@ -367,6 +367,16 @@ def create_app(*, repository=None, analyst_client=None, builder=None, generation
     def send(project_id: UUID, body: MessageRequest):
         return model_call(lambda: workflow().send(project_id, body.content, file_ids=body.file_ids))
 
+    @app.post("/api/v1/projects/{project_id}/process/verify")
+    def verify_process(project_id: UUID):
+        return workflow().verify_approved_process(project_id)
+
+    @app.post("/api/v1/projects/{project_id}/process/code")
+    def process_code(project_id: UUID):
+        return model_call(lambda: workflow().generate_process_code(
+            project_id, PySparkGenerator(LazyGenerationClient(), judge=LazyReviewClient())
+        ))
+
     @app.post("/api/v1/projects/{project_id}/documents")
     async def send_documents(project_id: UUID, request: Request):
         from agent.chat_documents import ChatDocument

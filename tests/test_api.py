@@ -492,3 +492,26 @@ def test_execution_result_and_csv_download_only_when_ready(app_client, repositor
     )
     csv = app_client.get(f"/api/v1/specifications/{spec}/executions/{run}/result.csv")
     assert csv.status_code == 200 and csv.content == b"a,b\n1,2\n"
+
+
+def test_process_flow_requires_agreement_and_returns_reviewed_file(repository):
+    from agent.analyst.specification_builder import MockSpecificationBuilder
+    from api.app import create_app
+
+    graph = {"states": ["Начало", "Конец"], "transitions": [{"source": "Начало", "target": "Конец"}]}
+
+    class ProcessModel:
+        def generate_response(self, **kwargs):
+            return AnalystResponse(message="После начала процесс завершается.", is_complete=False, process_graph=graph)
+
+    with TestClient(create_app(auth_required=False, repository=repository, analyst_client=ProcessModel(), builder=MockSpecificationBuilder(), generation_client=CodeModel())) as client:
+        pid = client.post("/api/v1/projects", json={"name": "process"}).json()["id"]
+        assert client.post(f"/api/v1/projects/{pid}/messages", json={"content": "Построй процесс"}).status_code == 200
+        assert client.post(f"/api/v1/projects/{pid}/process/code").status_code == 409
+        result = client.post(f"/api/v1/projects/{pid}/process/verify")
+        assert result.status_code == 200, result.text
+        assert result.json()["status"] == "PROPERTY_HOLDS"
+        code = client.post(f"/api/v1/projects/{pid}/process/code")
+        assert code.status_code == 200, code.text
+        assert code.json()["code_validation"] == "llm_reviewed"
+        assert client.get(f"/api/v1/projects/{pid}").json()["analyst"]["process_code"]["content"] == "print(1)\n"

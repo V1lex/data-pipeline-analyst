@@ -59,6 +59,9 @@ def verify_process(graph: ProcessGraph) -> dict:
         return {"engine": "TLC", "status": "INFRASTRUCTURE_ERROR"}
     result = next((item for item in parsed if item.get("status") != "PROPERTY_HOLDS"), {"status": "PROPERTY_HOLDS"})
     verification = {"engine": "TLC", "status": result["status"]}
+    statistics = next((item.get("statistics") for item in parsed if item.get("statistics")), None)
+    if statistics:
+        verification["statistics"] = statistics
     if result["status"] == "PROPERTY_UNREACHABLE":
         for index, state in enumerate(graph.states, start=1):
             if result.get("property_id") == f"ReachS{index}":

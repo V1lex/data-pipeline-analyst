@@ -97,136 +97,47 @@ test('complete draft without questions can proceed despite a pessimistic model f
   assert.equal(selectWorkspace({ project }).canBuild, false);
 });
 
-test('opening an unfinished complete code request resumes automatically', async () => {
-  let built = false;
-  const project = { id: 'p1', messages: [{ role: 'user', content: 'Подготовь PySpark-код' }], specifications: [], analyst: { state: 'draft_complete', current_draft: { steps: [] }, last_response: { is_complete: false, clarification_questions: [] } } };
-  const api = async (path, options = {}) => {
-    if (path === '/projects/p1') return project;
-    if (path === '/projects/p1/specifications/build') { built = true; return { id: 's1', status: 'DRAFT' }; }
-    if (path.endsWith('/approve') || path.endsWith('/verify')) return {};
-    if (path === '/specifications/s1') return verified();
-    if (path.endsWith('/generate')) return { spec_id: 's1', filename: 'result.py' };
-    throw new Error(path);
-  };
-  const store = new WorkspaceController({ api, uuid: () => 'request-1', wait: async () => {} });
+test('opening a draft or requesting code never starts verification automatically', async () => {
+  const calls = [];
+  const project = { id: 'p1', messages: [{ role: 'user', content: 'Подготовь PySpark' }], specifications: [], analyst: { state: 'draft_complete', current_draft: { steps: [] }, last_response: { clarification_questions: [] } } };
+  const api = async (path, options = {}) => { calls.push(`${options.method || 'GET'} ${path}`); if (path === '/projects/p1') return project; throw new Error(path); };
+  const store = new WorkspaceController({ api });
   await store.selectProject('p1');
-  assert.equal(built, true);
-  assert.equal(store.getSnapshot().generated?.filename, 'result.py');
+  assert.deepEqual(calls, ['GET /projects/p1']);
 });
 
-test('opening a verified specification without a file resumes generation without rebuilding or rechecking', async () => {
+test('agreement starts TLC but waits for a separate code request', async () => {
   const calls = [];
-  const project = { id: 'p1', messages: [{ id: 'u1', role: 'user', content: 'Подготовь PySpark-код' }], specifications: [{ id: 's1' }], analyst: { state: 'draft_complete', current_draft: { steps: [] }, last_response: { is_complete: true } } };
+  const project = { id: 'p1', messages: [], specifications: [], analyst: { state: 'draft_complete', current_draft: { steps: [] }, last_response: { clarification_questions: [] } } };
   const api = async (path, options = {}) => {
     calls.push(`${options.method || 'GET'} ${path}`);
-    if (path === '/projects/p1') return project;
-    if (path === '/specifications/s1') return { ...verified(), context_json: { ...verified().context_json, messages: [{ id: 'u1', role: 'user' }] } };
-    if (path === '/specifications/s1/generate') return { spec_id: 's1', filename: 'result.py' };
-    throw new Error(path);
-  };
-  const store = new WorkspaceController({ api, uuid: () => 'request-1', wait: async () => {} });
-  await store.selectProject('p1');
-  assert.equal(store.getSnapshot().generated?.filename, 'result.py');
-  assert.ok(!calls.some(call => call.includes('/build') || call.includes('/verify')));
-});
-
-test('does not resume an older specification after user requirements change', async () => {
-  let generated = false;
-  const project = { id: 'p1', messages: [{ id: 'u1', role: 'user', content: 'Подготовь PySpark' }, { id: 'u2', role: 'user', content: 'Поменяй фильтр' }], specifications: [{ id: 's1' }], analyst: {} };
-  const spec = { ...verified(), context_json: { ...verified().context_json, messages: [{ id: 'u1', role: 'user' }] } };
-  const api = async path => {
-    if (path === '/projects/p1') return project;
-    if (path === '/specifications/s1') return spec;
-    if (path.endsWith('/generate')) { generated = true; return {}; }
-    throw new Error(path);
-  };
-  await new WorkspaceController({ api, uuid: () => 'request-1' }).selectProject('p1');
-  assert.equal(generated, false);
-});
-
-test('resuming after a network interruption reuses the same generation request', async () => {
-  const saved = new Map();
-  const storage = { getItem: key => saved.get(key), setItem: (key, value) => saved.set(key, value), removeItem: key => saved.delete(key) };
-  const project = { id: 'p1', messages: [{ id: 'u1', role: 'user', content: 'Подготовь PySpark' }], specifications: [{ id: 's1' }], analyst: {} };
-  const spec = { ...verified(), context_json: { ...verified().context_json, messages: [{ id: 'u1', role: 'user' }] } };
-  const ids = [];
-  const api = async (path, options = {}) => {
-    if (path === '/projects/p1') return project;
-    if (path === '/specifications/s1') return spec;
-    if (path.endsWith('/generate')) { ids.push(options.body.request_id); if (ids.length === 1) throw new Error('network'); return { spec_id: 's1', filename: 'result.py' }; }
-    throw new Error(path);
-  };
-  await new WorkspaceController({ api, storage, uuid: () => 'first-id' }).selectProject('p1');
-  await new WorkspaceController({ api, storage, uuid: () => 'second-id' }).selectProject('p1');
-  assert.deepEqual(ids, ['first-id', 'first-id']);
-});
-
-test('requested PySpark automatically builds, verifies and generates after a complete draft', async () => {
-  const calls = [];
-  const project = { id: 'p1', name: 'Test', messages: [], specifications: [], analyst: { state: 'draft_complete', current_draft: { steps: [{ id: 'read' }] }, last_response: { is_complete: true } } };
-  const api = async (path, options = {}) => {
-    calls.push(`${options.method || 'GET'} ${path}`);
-    if (path === '/projects' && options.method === 'POST') return { ...project, analyst: {} };
-    if (path === '/projects/p1/messages') return { response: { message: 'Готовлю схему', is_complete: true }, state: 'draft_complete' };
     if (path === '/projects/p1') return project;
     if (path === '/projects/p1/specifications/build') return { id: 's1', status: 'DRAFT' };
-    if (path === '/specifications/s1/approve') return { id: 's1', status: 'APPROVED' };
-    if (path === '/specifications/s1/verify') return { id: 'run1', status: 'QUEUED' };
+    if (path === '/specifications/s1/approve') return {};
+    if (path === '/specifications/s1/verify') return { id: 'run1' };
     if (path === '/specifications/s1') return verified();
-    if (path === '/specifications/s1/generate') return { spec_id: 's1', artifact_id: 'a1', filename: 'result.py', content: 'print(1)' };
-    throw new Error(`Unexpected ${path}`);
+    if (path === '/specifications/s1/generate') return { spec_id: 's1', filename: 'result.py', artifact_id: 'a1' };
+    throw new Error(path);
   };
   const store = new WorkspaceController({ api, uuid: () => 'request-1', wait: async () => {} });
-  store.setText('Подготовь PySpark-код для таблиц');
-  await store.send();
-  assert.ok(calls.includes('POST /projects/p1/specifications/build'));
-  assert.ok(calls.includes('POST /specifications/s1/approve'));
+  await store.selectProject('p1');
+  await store.approveAndVerify();
   assert.ok(calls.includes('POST /specifications/s1/verify'));
+  assert.ok(!calls.includes('POST /specifications/s1/generate'));
+  await store.generateApprovedCode();
   assert.ok(calls.includes('POST /specifications/s1/generate'));
-  assert.equal(store.getSnapshot().generated?.filename, 'result.py');
 });
 
-test('automatic flow never generates when TLC reports a violation', async () => {
-  let generated = false;
-  const project = { id: 'p1', name: 'Test', messages: [], specifications: [], analyst: { state: 'draft_complete', current_draft: { steps: [] }, last_response: { is_complete: true } } };
-  const api = async (path, options = {}) => {
-    if (path === '/projects' && options.method === 'POST') return project;
-    if (path === '/projects/p1/messages') return { response: { message: 'Готово', is_complete: true }, state: 'draft_complete' };
-    if (path === '/projects/p1') return project;
-    if (path === '/projects/p1/specifications/build') return { id: 's1', status: 'DRAFT' };
-    if (path.endsWith('/approve') || path.endsWith('/verify')) return {};
-    if (path === '/specifications/s1') return { ...verified(), verifications: [{ id: 'run1', status: 'FINISHED', result_json: { status: 'PROPERTY_VIOLATED' } }] };
-    if (path.endsWith('/generate')) { generated = true; return {}; }
-    throw new Error(path);
-  };
-  const store = new WorkspaceController({ api, uuid: () => 'request-1', wait: async () => {} });
-  store.setText('Напиши PySpark');
-  await store.send();
-  assert.equal(generated, false);
-  assert.match(store.getSnapshot().error, /провер/i);
+test('failed TLC never enables generation', async () => {
+  const store = new WorkspaceController({ api: async () => { throw new Error('must not generate'); } });
+  store._set({ projectId: 'p1', specId: 's1', spec: { ...verified(), verifications: [{ id: 'r', status: 'FINISHED', result_json: {status: 'PROPERTY_VIOLATED'} }] } });
+  assert.equal(await store.generateApprovedCode(), null);
 });
 
-test('remembers a code request while analyst asks a clarification', async () => {
-  let turn = 0;
-  let built = false;
-  const project = { id: 'p1', name: 'Test', messages: [], specifications: [], analyst: {} };
-  const api = async (path, options = {}) => {
-    if (path === '/projects' && options.method === 'POST') return project;
-    if (path === '/projects/p1/messages') { turn++; return { response: { message: 'Ответ', is_complete: turn > 1 }, state: turn > 1 ? 'draft_complete' : 'clarification' }; }
-    if (path === '/projects/p1') return { ...project, analyst: { state: turn > 1 ? 'draft_complete' : 'clarification', current_draft: { steps: [] }, last_response: { is_complete: turn > 1 } } };
-    if (path === '/projects/p1/specifications/build') { built = true; return { id: 's1', status: 'DRAFT' }; }
-    if (path.endsWith('/approve') || path.endsWith('/verify')) return {};
-    if (path === '/specifications/s1') return verified();
-    if (path.endsWith('/generate')) return { spec_id: 's1', filename: 'result.py' };
-    throw new Error(path);
-  };
-  const store = new WorkspaceController({ api, uuid: () => 'request-1', wait: async () => {} });
-  store.setText('Напиши PySpark');
-  await store.send();
-  assert.equal(built, false);
-  store.setText('Да, использовать CSV');
-  await store.send();
-  assert.equal(built, true);
+test('process generation requires approval and a successful TLC result', async () => {
+  const store = new WorkspaceController({ api: async () => { throw new Error('must not generate'); } });
+  store._set({ projectId: 'p1', project: { analyst: { process_graph: {}, process_approved: false, process_verification: { status: 'PROPERTY_HOLDS' } } } });
+  assert.equal(await store.generateApprovedCode(), null);
 });
 
 test('first message creates a conversation and displays the persisted answer', async () => {

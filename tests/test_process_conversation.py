@@ -5,7 +5,7 @@ from agent.analyst.models import AnalystResponse
 from agent.workflow import AnalystWorkflow
 
 
-def test_process_description_builds_and_saves_verified_graph_in_same_conversation(monkeypatch):
+def test_process_description_waits_for_explicit_approval_before_tlc(monkeypatch):
     graph = {
         "states": ["Получить ID", "Проверить", "Загрузить", "Успех", "Ошибка", "Завершить"],
         "transitions": [
@@ -24,16 +24,58 @@ def test_process_description_builds_and_saves_verified_graph_in_same_conversatio
     client.generate_response.return_value = AnalystResponse(
         message="Построил схему.", is_complete=False, process_graph=graph
     )
-    monkeypatch.setattr("agent.process_verification.verify_process", lambda graph: {"engine": "TLC", "status": "PROPERTY_HOLDS"})
+    checker = Mock(return_value={"engine": "TLC", "status": "PROPERTY_HOLDS"})
+    monkeypatch.setattr("agent.process_verification.verify_process", checker)
     project_id = uuid4()
     result = AnalystWorkflow(repository, client, Mock()).send(
         project_id, "Построй процесс загрузки файла с проверкой повторной загрузки и валидацией"
     )
     saved = repository.commit_dialogue.call_args.args[2]
     assert saved["process_graph"]["transitions"][1]["condition"] == "уже загружен"
-    assert saved["process_verification"]["status"] == "PROPERTY_HOLDS"
-    assert "TLC" in result["response"]["message"]
+    assert saved.get("process_verification") is None
+    assert not saved.get("process_approved")
+    checker.assert_not_called()
+    assert "Построил схему" in result["response"]["message"]
     repository.commit_dialogue.assert_called_once()
+
+
+def test_process_approval_runs_tlc_and_records_result(monkeypatch):
+    graph = {"states": ["Начало", "Конец"], "transitions": [{"source": "Начало", "target": "Конец"}]}
+    repository = Mock()
+    repository.begin_dialogue.return_value = (uuid4(), {"process_graph": graph})
+    checker = Mock(return_value={"engine": "TLC", "status": "PROPERTY_HOLDS", "statistics": {"states_generated": 2, "distinct_states": 2, "depth": 2}})
+    monkeypatch.setattr("agent.process_verification.verify_process", checker)
+    result = AnalystWorkflow(repository, Mock(), Mock()).verify_approved_process(uuid4())
+    checker.assert_called_once()
+    assert result["status"] == "PROPERTY_HOLDS"
+    saved = repository.commit_dialogue.call_args.args[2]
+    assert saved["process_approved"] is True
+    assert saved["process_verification"]["status"] == "PROPERTY_HOLDS"
+
+
+def test_process_code_requires_successful_approved_verification():
+    import pytest
+    from pipeline_generator.errors import PipelineError
+
+    repository = Mock()
+    repository.begin_dialogue.return_value = (uuid4(), {"process_graph": {"states": ["Начало"], "transitions": []}})
+    generator = Mock()
+    with pytest.raises(PipelineError):
+        AnalystWorkflow(repository, Mock(), Mock()).generate_process_code(uuid4(), generator)
+    generator.generate.assert_not_called()
+
+
+def test_process_code_is_generated_only_after_approval_and_persisted():
+    from pipeline_generator.models import GeneratedCode
+
+    graph = {"states": ["Начало", "Конец"], "transitions": [{"source": "Начало", "target": "Конец"}]}
+    repository = Mock()
+    repository.begin_dialogue.return_value = (uuid4(), {"process_graph": graph, "process_approved": True, "process_verification": {"engine": "TLC", "status": "PROPERTY_HOLDS", "run_id": str(uuid4()), "statistics": {"states_generated": 2, "distinct_states": 2, "depth": 2}}})
+    generator = Mock()
+    generator.generate.return_value = GeneratedCode(answer="Готово", filename="process.py", content="print(1)", requirements=[], notes=[], provider="test", model="test")
+    result = AnalystWorkflow(repository, Mock(), Mock()).generate_process_code(uuid4(), generator)
+    assert result["filename"] == "process.py"
+    assert repository.commit_dialogue.call_args.args[2]["process_code"]["content"] == "print(1)"
 
 
 def test_process_context_survives_follow_up(monkeypatch):
@@ -77,3 +119,30 @@ def test_missing_tlc_results_are_not_reported_as_success(monkeypatch):
     })
     graph = ProcessGraph.model_validate({"states": ["Начало"], "transitions": []})
     assert verify_process(graph)["status"] == "INFRASTRUCTURE_ERROR"
+
+
+def test_failed_process_verification_explains_and_suggests_without_generating(monkeypatch):
+    graph = {"states": ["Начало", "Конец"], "transitions": [{"source": "Начало", "target": "Конец"}]}
+    repository, client = Mock(), Mock()
+    repository.begin_dialogue.return_value = (uuid4(), {"process_graph": graph})
+    client.generate_response.return_value = AnalystResponse(message="Проверьте переход к концу.", is_complete=False)
+    monkeypatch.setattr("agent.process_verification.verify_process", lambda graph: {"engine": "TLC", "status": "PROPERTY_UNREACHABLE", "unreachable_state": "Конец"})
+    AnalystWorkflow(repository, client, Mock()).verify_approved_process(uuid4())
+    call = repository.commit_dialogue.call_args
+    assert "Конец" in call.kwargs["assistant"]
+    assert "Проверьте переход" in call.kwargs["assistant"]
+    assert call.args[2]["process_code"] is None
+
+
+def test_follow_up_invalidates_previous_process_approval():
+    graph = {"states": ["Начало", "Конец"], "transitions": [{"source": "Начало", "target": "Конец"}]}
+    repository, client = Mock(), Mock()
+    repository.begin_dialogue.return_value = (uuid4(), {"process_graph": graph, "process_approved": True, "process_verification": {"status": "PROPERTY_HOLDS"}, "process_code": {"content": "old"}})
+    repository.selected_source_files.return_value = []
+    client.generate_response.return_value = AnalystResponse(message="Уточните изменение.", is_complete=False)
+    AnalystWorkflow(repository, client, Mock()).send(uuid4(), "Измени процесс")
+    saved = repository.commit_dialogue.call_args.args[2]
+    assert saved["process_graph"] == graph
+    assert not saved["process_approved"]
+    assert saved["process_verification"] is None
+    assert saved["process_code"] is None

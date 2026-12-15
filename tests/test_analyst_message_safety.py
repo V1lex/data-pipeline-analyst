@@ -5,7 +5,7 @@ def test_analyst_does_not_issue_unreviewed_code_in_chat():
     message = "Черновик готов.\n\n```python\nprint('hello')\n```"
     result = prepare_analyst_message(message)
     assert "print(" not in result
-    assert "продолжит автоматически" in result
+    assert "после согласования" in result
 
 
 def test_non_code_discussion_remains_unchanged():

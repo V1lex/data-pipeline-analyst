@@ -22,28 +22,14 @@ export function VersionPicker({ state, onSelect }) {
   return <div className="pa-version-picker"><label htmlFor="specification-version">Спецификация</label><select id="specification-version" value={state.specId || ''} disabled={Boolean(state.busy || state.loadingSpec)} onChange={event => onSelect(event.target.value || null)}><option value="">Текущий черновик</option>{versions.map(item => <option key={item.id} value={item.id}>Версия {item.version} · {statusLabel(item.status)}</option>)}</select></div>;
 }
 
-export function SchemaPanel({ state, view, onBuild, onApprove, onVerify, onOpenVerification }) {
-  const [tab, setTab] = useState('graph');
+export function SchemaPanel({ state, view }) {
   const [expanded, setExpanded] = useState(false);
-  const disabled = Boolean(state.busy || state.loadingSpec);
-  const process = !state.specId && view.snapshot.process_graph;
-  const verification = view.snapshot.process_verification;
+  const process = view.snapshot.process_graph;
   return <div className="pa-inspector">
-    {state.spec?.status === 'DRAFT' && <p className="pa-inspector-muted">Это план обработки, а не готовый результат. Проверьте его и согласуйте, чтобы запустить проверку модели.</p>}
-    <div className="pa-inspector-tabs" role="tablist" aria-label="Представление спецификации">
-      <button type="button" role="tab" aria-selected={tab === 'graph'} onClick={() => setTab('graph')}>Схема</button>
-      <button type="button" role="tab" aria-selected={tab === 'json'} onClick={() => setTab('json')}>Спецификация</button>
-    </div>
-    {state.loadingSpec ? <p role="status">Открываем спецификацию…</p> : tab === 'graph' ? process ? <><ProcessGraph graph={process}/><button className="pa-graph-expand" type="button" onClick={() => setExpanded(true)}><Icon name="expand" size={17}/>На весь экран</button><p className="pa-inspector-muted">{statusLabel(verification?.status)}. Условия учтены как альтернативные переходы.</p></> : <><div className="pa-graph"><PipelineGraph specification={view.pipeline}/></div>{view.pipeline && <button className="pa-graph-expand" type="button" onClick={() => setExpanded(true)}><Icon name="expand" size={17}/>На весь экран</button>}</> : <div className="pa-specification-json"><pre>{JSON.stringify(process || view.pipeline || state.spec?.spec_json || {}, null, 2)}</pre></div>}
+    {process ? <ProcessGraph graph={process}/> : <div className="pa-graph"><PipelineGraph specification={view.pipeline}/></div>}
+    {(process || view.pipeline) && <button className="pa-graph-expand" type="button" onClick={() => setExpanded(true)}><Icon name="expand" size={17}/>На весь экран</button>}
     {expanded && <ExpandedGraph process={process} specification={view.pipeline} onClose={() => setExpanded(false)}/>}
-    {!state.specId && !view.pipeline && !process && <p className="pa-inspector-muted">Схема появится, когда уточним требования в диалоге.</p>}
-    {state.spec && <p className="pa-inspector-muted">{statusLabel(state.spec.status)}</p>}
-    <div className="pa-inspector-actions">
-      {view.canBuild && !state.specId && <button className={state.spec ? 'pa-button' : 'pa-button pa-button--primary'} onClick={onBuild} disabled={disabled}>{state.spec ? 'Новая спецификация' : 'Подготовить к проверке'}</button>}
-      {state.spec?.status === 'DRAFT' && <button className="pa-button pa-button--primary" disabled={disabled} onClick={onApprove}>Согласовать</button>}
-      {state.spec?.status === 'APPROVED' && <button className="pa-button" disabled={disabled || view.pending} onClick={onVerify}>{view.pending ? 'Проверяем модель…' : 'Проверить модель'}</button>}
-      {view.run && <button className="pa-text-button" onClick={onOpenVerification}>Результат проверки</button>}
-    </div>
+    {!view.pipeline && !process && <p className="pa-inspector-muted">Схема появится после описания задачи.</p>}
   </div>;
 }
 

@@ -3,6 +3,7 @@
 import json
 import tempfile
 from pathlib import Path
+from uuid import uuid4
 
 from pipeline_generator.errors import PipelineError
 
@@ -319,26 +320,16 @@ class AnalystWorkflow:
                 from pydantic import ValidationError
 
                 from agent.process_graph import ProcessGraph
-                from agent.process_verification import verify_process
-
                 try:
                     graph = ProcessGraph.model_validate(response.process_graph)
                 except ValidationError:
                     raise PipelineError("LLM_INVALID_RESPONSE", "Не удалось построить корректную схему процесса. Повторите запрос.") from None
-                verification = verify_process(graph)
-                status = verification["status"]
-                if status == "PROPERTY_HOLDS":
-                    message = "TLC подтвердил достижимость конечных состояний. Условия рассмотрены как альтернативные переходы; их логика отдельно не проверена."
-                elif status == "PROPERTY_UNREACHABLE":
-                    message = "TLC обнаружил недостижимое конечное состояние."
-                else:
-                    message = "Формальная проверка не завершилась успешно. Схема показана как черновик."
-                response.message = "Построена схема процесса по описанию. Проверьте, что шаги и условия соответствуют исходному документу.\n\nСхема доступна в панели «Схема». " + message
+                response.message = response.message.rstrip() + "\n\nСхема доступна в панели «Схема». Всё верно?"
                 response.process_graph = graph.model_dump(mode="json")
                 session.history[-1].content = response.message
-                updated = session.snapshot() | {"process_graph": response.process_graph, "process_verification": verification}
+                updated = session.snapshot() | {"process_graph": response.process_graph, "process_approved": False, "process_verification": None, "process_code": None}
             elif snapshot.get("process_graph"):
-                updated |= {"process_graph": snapshot["process_graph"], "process_verification": snapshot.get("process_verification")}
+                updated |= {"process_graph": snapshot["process_graph"], "process_approved": False, "process_verification": None, "process_code": None}
             self.repository.commit_dialogue(
                 project_id,
                 lease,
@@ -352,6 +343,67 @@ class AnalystWorkflow:
                 "state": session.state,
                 "completeness": session.get_completeness_report().model_dump(mode="json"),
             }
+        finally:
+            self.repository.abort_dialogue(project_id, lease)
+
+    def verify_approved_process(self, project_id):
+        from agent.process_graph import ProcessGraph
+        from agent.process_verification import verify_process
+
+        lease, snapshot = self.repository.begin_dialogue(project_id)
+        try:
+            if not snapshot.get("process_graph"):
+                raise PipelineError("MODEL_INVALID", "Сначала постройте схему процесса.")
+            graph = ProcessGraph.model_validate(snapshot["process_graph"])
+            verification = verify_process(graph) | {"run_id": str(uuid4())}
+            status = verification["status"]
+            if status == "PROPERTY_HOLDS":
+                message = "Проверка TLC завершилась: конечные состояния достижимы. Условия рассмотрены как альтернативные переходы; их содержание отдельно не проверялось."
+            elif status in {"PROPERTY_VIOLATED", "PROPERTY_UNREACHABLE"}:
+                message = "Проверка TLC обнаружила проблему в схеме. Проверьте переходы и конечные состояния и опишите необходимые правки."
+                if verification.get("unreachable_state"):
+                    message += " Недостижимое состояние: " + verification["unreachable_state"] + "."
+                try:
+                    from agent.analyst.models import ChatMessage, Role
+                    suggestion = self.client.generate_response(
+                        messages=[ChatMessage(role=Role.USER, content=json.dumps({"graph": snapshot["process_graph"], "verification": verification}, ensure_ascii=False))],
+                        system_instruction="Объясни результат TLC и предложи конкретное возможное исправление. Используй только переданные данные, не утверждай, что исправление внесено или проверено. Верни ответ в поле message.",
+                    )
+                    if suggestion.message.strip():
+                        message += "\n\nВозможное исправление: " + suggestion.message.strip()
+                except Exception:
+                    message += " Не удалось подготовить предложение автоматически; уточните переходы в чате."
+            else:
+                message = "Проверку TLC не удалось завершить. Схема сохранена; повторите проверку позже."
+            snapshot |= {"process_approved": True, "process_verification": verification, "process_code": None}
+            self.repository.commit_dialogue(project_id, lease, snapshot, user="Да, я согласен со схемой.", assistant=message)
+            return verification
+        finally:
+            self.repository.abort_dialogue(project_id, lease)
+
+    def generate_process_code(self, project_id, generator):
+        from agent.process_graph import ProcessGraph
+        from agent.process_verification import build_process_model
+        from pipeline_generator.models import VerifiedContext
+
+        lease, snapshot = self.repository.begin_dialogue(project_id)
+        try:
+            verification = snapshot.get("process_verification") or {}
+            if not snapshot.get("process_approved") or verification.get("status") != "PROPERTY_HOLDS":
+                raise PipelineError("VERIFICATION_REQUIRED", "Сначала согласуйте схему и дождитесь успешной проверки TLC.")
+            if snapshot.get("process_code"):
+                return snapshot["process_code"]
+            graph = ProcessGraph.model_validate(snapshot["process_graph"])
+            context = VerifiedContext(
+                spec_id=project_id, spec_version=1, verification_run_id=verification["run_id"],
+                approved_requirements=("Построй PySpark по утверждённой схеме процесса. Не выдумывай внешние сервисы, пути и данные; если процесс нельзя реализовать на основании имеющихся требований, попроси уточнить. Схема: " + json.dumps(graph.model_dump(mode="json"), ensure_ascii=False)),
+                messages=snapshot.get("history", []), behavioral_model=build_process_model(graph), verification_result=verification,
+                target_environment={"pyspark_version": "3.5.8", "extra_dependencies": []},
+            )
+            code = generator.generate(context)
+            snapshot["process_code"] = code.model_dump(mode="json")
+            self.repository.commit_dialogue(project_id, lease, snapshot, assistant="Файл PySpark подготовлен. Его можно скачать в этом диалоге.")
+            return snapshot["process_code"]
         finally:
             self.repository.abort_dialogue(project_id, lease)
 

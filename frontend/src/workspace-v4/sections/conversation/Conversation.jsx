@@ -253,7 +253,7 @@ export default function Conversation({
             onKeyDown={handleKeyDown}
             onCompositionStart={() => { composingRef.current = true; }}
             onCompositionEnd={() => { composingRef.current = false; }}
-            placeholder={empty ? 'Опишите задачу с данными…' : 'Что изменить в конвейере?'}
+            placeholder={empty ? 'Опишите задачу с данными…' : 'Опишите задачу или правки…'}
             rows={1}
             maxLength={30000}
             disabled={disabled}

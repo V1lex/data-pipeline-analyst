@@ -4,7 +4,8 @@ import Conversation from './workspace-v4/sections/conversation/Conversation.jsx'
 import ContextDrawer from './workspace-v4/sections/context-drawer/ContextDrawer.jsx';
 import ContextualArtifacts from './workspace-v4/sections/contextual-artifacts/ContextualArtifacts.jsx';
 import { WorkspaceController, selectWorkspace } from './workspace-v4/state.js';
-import { FilesPanel, SchemaPanel, VerificationPanel, VersionPicker } from './workspace-v4/Inspector.jsx';
+import { SchemaPanel } from './workspace-v4/Inspector.jsx';
+import WorkflowActions from './workspace-v4/WorkflowActions.jsx';
 import { Icon } from './workspace-v4/icons.jsx';
 import { AccountSettings, SignIn } from './workspace-v4/Account.jsx';
 import { request, errorText } from './api/client.js';
@@ -49,17 +50,7 @@ function Workspace({ user, onUpdated, onLogout, onSignedOut }) {
   }
   function selectProject(id) { setDrawer(null); setNavigationOpen(false); void store.selectProject(id); }
   function newConversation() { setDrawer(null); setNavigationOpen(false); store.newConversation(); }
-  async function build(event) {
-    if (event?.currentTarget) openerRef.current = event.currentTarget;
-    const result = await store.build();
-    if (result) { setNavigationOpen(false); setDrawer('schema'); }
-  }
-  async function verify() { if (await store.versionAction('verify')) setDrawer('verification'); }
-  async function generate() { if (await store.generate()) setDrawer('files'); }
-  async function revisionCreated(spec) { await store.openRevision(spec); setDrawer('schema'); }
-
-  const titles = { schema:'Схема',files:'Файлы',verification:'Результат проверки' };
-  const inspectorProps = {state,view,onBuild:build,onApprove:() => void store.versionAction('approve'),onVerify:verify,onGenerate:generate,onRevisionCreated:revisionCreated,onOpenVerification:() => openDrawer('verification'),onOpenSchema:() => openDrawer('schema')};
+  const inspectorProps = {state, view};
   return <div className={`pa-app${drawer ? ' pa-app--drawer-open' : ''}`}>
     <div className="pa-navigation-host" inert={drawer && narrowDrawer ? true : undefined} aria-hidden={drawer && narrowDrawer ? true : undefined}>
       <Navigation user={user} onAccount={() => { setNavigationOpen(false); setAccountOpen(true); }} projects={state.projects} projectId={state.projectId} busy={state.busy} open={navigationOpen} onSelect={selectProject} onNew={newConversation} onClose={() => setNavigationOpen(false)} onRename={(id,name) => store.renameProject(id,name)} onDelete={async id => { const selected = state.projectId === id; const deleted = await store.deleteProject(id); if (deleted && selected) setDrawer(null); return deleted; }}/>
@@ -70,20 +61,16 @@ function Workspace({ user, onUpdated, onLogout, onSignedOut }) {
         <div className="pa-conversation-title">{state.project?.name || (state.loadingProject ? 'Открываем диалог…' : '')}</div>
         {state.project && <div className="pa-header-actions">
           <button className={`pa-header-action${drawer === 'schema' ? ' is-active' : ''}`} onClick={event => openDrawer('schema',event)} aria-expanded={drawer === 'schema'}><Icon name="schema"/><span>Схема</span></button>
-          <button className={`pa-header-action${drawer === 'files' ? ' is-active' : ''}`} onClick={event => openDrawer('files',event)} aria-expanded={drawer === 'files'}><Icon name="file"/><span>Файлы</span></button>
         </div>}
       </header>
       <Conversation project={state.project} loading={state.loadingProject} text={state.text} busy={state.busy} pendingMessage={state.pendingMessage} error={drawer ? '' : state.error} attachments={state.attachments} onAttachFiles={files => store.attachFiles(files)} onRemoveAttachment={id => store.removeAttachment(id)} onTextChange={value => store.setText(value)} onSend={event => { event.preventDefault(); void store.send(); }} onDismissError={() => store.dismissError()}
-        artifacts={<ContextualArtifacts spec={state.spec} generated={state.generated} onOpenSpecification={() => openDrawer('schema')} onOpenVerification={() => openDrawer('verification')}/>}
-        actions={view.canBuild && !state.specId && !drawer ? <button className="pa-context-action" disabled={Boolean(state.busy)} onClick={event => openDrawer('schema',event)}><Icon name="schema" size={18}/>Открыть схему</button> : null}/>
+        artifacts={<ContextualArtifacts spec={state.spec} generated={state.generated} processCode={view.snapshot.process_code}/>}
+        actions={<WorkflowActions state={state} view={view} onApprove={() => void store.approveAndVerify()} onGenerate={() => void store.generateApprovedCode()} onEdit={() => document.querySelector('.pa-conversation__composer textarea')?.focus()}/> }/>
     </main>
-    <ContextDrawer mode={drawer} title={titles[drawer] || ''} onClose={() => setDrawer(null)} openerRef={openerRef} fallbackFocusRef={composerFocusRef}>
+    <ContextDrawer mode={drawer} title="Схема" onClose={() => setDrawer(null)} openerRef={openerRef} fallbackFocusRef={composerFocusRef}>
       {state.error && <div className="pa-drawer-error" role="alert"><p>{state.error}</p><button type="button" className="pa-text-button" onClick={() => store.dismissError()}>Закрыть ошибку</button></div>}
       {state.busy && <p className="pa-inspector-muted" role="status">{state.busy}</p>}
-      <VersionPicker state={state} onSelect={id => void store.selectSpecification(id)}/>
-      {drawer === 'schema' && <SchemaPanel key={state.specId || 'draft'} {...inspectorProps}/>}
-      {drawer === 'verification' && <VerificationPanel {...inspectorProps}/>}
-      {drawer === 'files' && <FilesPanel key={state.specId || 'draft'} {...inspectorProps} onSourcesChanged={id => store.refreshProjectSnapshot(id)}/>}
+      {drawer === 'schema' && <SchemaPanel {...inspectorProps}/> }
     </ContextDrawer>
     {accountOpen && <AccountSettings user={user} onClose={() => setAccountOpen(false)} onUpdated={onUpdated} onLogout={onLogout} onSignedOut={onSignedOut}/>}
   </div>;
