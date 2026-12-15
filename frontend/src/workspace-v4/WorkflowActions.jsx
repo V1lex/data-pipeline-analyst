@@ -5,8 +5,9 @@ const proposals = new Map();
 
 export default function WorkflowActions({ state, view, onApprove, onGenerate, onEdit }) {
   const process = view.snapshot.process_graph;
+  const hasQuestions = Boolean(view.snapshot.last_response?.clarification_questions?.length);
   const verification = process ? view.snapshot.process_verification : view.verdict;
-  const verified = process ? view.snapshot.process_approved && verification?.status === 'PROPERTY_HOLDS' : view.verified;
+  const verified = process ? !hasQuestions && view.snapshot.process_approved && verification?.status === 'PROPERTY_HOLDS' : view.verified;
   const failed = verification && !['PROPERTY_HOLDS', 'QUEUED', 'RUNNING'].includes(verification.status);
   const [feedback, setFeedback] = useState('');
   useEffect(() => {
@@ -24,7 +25,7 @@ export default function WorkflowActions({ state, view, onApprove, onGenerate, on
     }
     return () => { active = false; };
   }, [process, state.specId, view.run?.id, verification?.status]);
-  const draft = process ? !view.snapshot.process_approved : !state.specId && view.canBuild && view.pipeline;
+  const draft = process ? !view.snapshot.process_approved && !hasQuestions : !state.specId && view.canBuild && view.pipeline;
   const hasCode = process ? !!view.snapshot.process_code : !!state.generated || (state.spec?.artifacts || []).some(item => item.filename?.endsWith('.py'));
   if (!draft && !verified && !failed) return null;
   return <div className="pa-workflow" aria-label="Согласование схемы">

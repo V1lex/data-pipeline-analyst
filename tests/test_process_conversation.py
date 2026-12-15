@@ -73,7 +73,9 @@ def test_process_code_is_generated_only_after_approval_and_persisted():
     repository.begin_dialogue.return_value = (uuid4(), {"process_graph": graph, "process_approved": True, "process_verification": {"engine": "TLC", "status": "PROPERTY_HOLDS", "run_id": str(uuid4()), "statistics": {"states_generated": 2, "distinct_states": 2, "depth": 2}}})
     generator = Mock()
     generator.generate.return_value = GeneratedCode(answer="Готово", filename="process.py", content="print(1)", requirements=[], notes=[], provider="test", model="test")
-    result = AnalystWorkflow(repository, Mock(), Mock()).generate_process_code(uuid4(), generator)
+    client = Mock()
+    client.generate_response.return_value = AnalystResponse(message="Требования полны", is_complete=True)
+    result = AnalystWorkflow(repository, client, Mock()).generate_process_code(uuid4(), generator)
     assert result["filename"] == "process.py"
     assert repository.commit_dialogue.call_args.args[2]["process_code"]["content"] == "print(1)"
 
@@ -170,7 +172,44 @@ def test_generation_clarification_is_saved_as_an_assistant_message():
     repository, generator = Mock(), Mock()
     repository.begin_dialogue.return_value = (uuid4(), {"history": [], "process_graph": graph, "process_approved": True, "process_verification": {"engine": "TLC", "status": "PROPERTY_HOLDS", "run_id": str(uuid4()), "statistics": {"states_generated": 2, "distinct_states": 2, "depth": 2}}})
     generator.generate.side_effect = PipelineError("NEEDS_CLARIFICATION", "Требования нужно уточнить.", details={"answer": "Нужно уточнить хранилище.", "questions": ["Где хранить данные?"]})
-    result = AnalystWorkflow(repository, Mock(), Mock()).generate_process_code(uuid4(), generator)
+    client = Mock()
+    client.generate_response.return_value = AnalystResponse(message="Требования полны", is_complete=True)
+    result = AnalystWorkflow(repository, client, Mock()).generate_process_code(uuid4(), generator)
     assert result["status"] == "NEEDS_CLARIFICATION"
     assert "Где хранить данные?" in repository.commit_dialogue.call_args.kwargs["assistant"]
     assert repository.commit_dialogue.call_args.args[2]["history"][-1]["role"] == "model"
+
+
+def test_code_readiness_questions_block_generation_after_tlc():
+    graph = {"states": ["Начало", "Конец"], "transitions": [{"source": "Начало", "target": "Конец"}]}
+    repository, client, generator = Mock(), Mock(), Mock()
+    repository.begin_dialogue.return_value = (uuid4(), {"history": [], "process_graph": graph, "process_approved": True, "process_verification": {"engine": "TLC", "status": "PROPERTY_HOLDS", "run_id": str(uuid4()), "statistics": {"states_generated": 2, "distinct_states": 2, "depth": 2}}})
+    from agent.analyst.models import ClarificationQuestion, QuestionCategory
+    client.generate_response.return_value = AnalystResponse(message="Перед кодом уточним формат.", is_complete=False, clarification_questions=[ClarificationQuestion(category=QuestionCategory.SOURCES, question="Какой формат файла?")])
+    result = AnalystWorkflow(repository, client, Mock()).generate_process_code(uuid4(), generator)
+    assert result["status"] == "NEEDS_CLARIFICATION"
+    assert "Какой формат файла?" in result["message"]
+    generator.generate.assert_not_called()
+
+
+def test_process_graph_with_unanswered_questions_cannot_be_approved():
+    import pytest
+    from pipeline_generator.errors import PipelineError
+    graph = {"states": ["Начало", "Конец"], "transitions": [{"source": "Начало", "target": "Конец"}]}
+    repository = Mock()
+    repository.begin_dialogue.return_value = (uuid4(), {"process_graph": graph, "last_response": {"clarification_questions": [{"question": "Какие условия?"}]}})
+    with pytest.raises(PipelineError, match="REQUIREMENTS_INCOMPLETE"):
+        AnalystWorkflow(repository, Mock(), Mock()).verify_approved_process(uuid4())
+
+
+def test_questions_block_publishing_new_process_graph():
+    from agent.analyst.models import ClarificationQuestion, QuestionCategory
+    graph = {"states": ["Начало", "Конец"], "transitions": [{"source": "Начало", "target": "Конец"}]}
+    repository, client = Mock(), Mock()
+    repository.begin_dialogue.return_value = (uuid4(), {})
+    repository.selected_source_files.return_value = []
+    client.generate_response.return_value = AnalystResponse(message="Уточним процесс.", is_complete=False, process_graph=graph, clarification_questions=[ClarificationQuestion(category=QuestionCategory.GENERAL, question="Что происходит при ошибке?")])
+    result = AnalystWorkflow(repository, client, Mock()).send(uuid4(), "Нужен процесс")
+    assert result["response"]["process_graph"] is None
+    assert repository.commit_dialogue.call_args.args[2].get("process_graph") is None
+    assert "Всё верно?" not in result["response"]["message"]

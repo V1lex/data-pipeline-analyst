@@ -17,10 +17,12 @@ class GenerationService:
         generator: PySparkGenerator,
         *,
         expiration_seconds: int = 600,
+        readiness=None,
     ):
         self.repository = repository
         self.generator = generator
         self.issuance = IssuanceStore(repository, expiration_seconds)
+        self.readiness = readiness
 
     def generate(self, spec_id: UUID, request_id: UUID) -> GeneratedArtifact:
         """Called by an already-authorized backend, never with a caller-supplied verdict."""
@@ -31,7 +33,9 @@ class GenerationService:
             if cached is not None:
                 return cached
             reserved = True
-            # No connection or transaction is held across this call.
+            # No connection or transaction is held across the model calls.
+            if self.readiness is not None:
+                self.readiness(context)
             code = self.generator.generate(context)
             return self.issuance.finish(context, request_id, code)
         except (PipelineError, psycopg.Error) as original:

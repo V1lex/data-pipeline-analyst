@@ -27,3 +27,14 @@ test('completed code does not repeat TLC status after the download', async () =>
     assert.doesNotMatch(html, /Получить код/);
   } finally { await server.close(); }
 });
+
+test('approval and code buttons are hidden while graph questions remain', async () => {
+  const server = await createServer({ configFile: false, esbuild: { jsx: 'automatic' }, server: { middlewareMode: true }, appType: 'custom', logLevel: 'silent' });
+  try {
+    const { default: WorkflowActions } = await server.ssrLoadModule('/src/workspace-v4/WorkflowActions.jsx');
+    const state = {};
+    const view = { snapshot: { process_graph: {}, process_approved: true, process_verification: { status: 'PROPERTY_HOLDS' }, last_response: { clarification_questions: [{ question: 'Какие условия?' }] } } };
+    const html = renderToStaticMarkup(React.createElement(WorkflowActions, { state, view }));
+    assert.doesNotMatch(html, /Получить код|Да, я согласен/);
+  } finally { await server.close(); }
+});

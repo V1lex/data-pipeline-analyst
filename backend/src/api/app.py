@@ -511,9 +511,10 @@ def create_app(*, repository=None, analyst_client=None, builder=None, generation
         # Enforce the verification gate before touching the provider.
         repo().load_verified_context(spec_id)
         try:
-            return GenerationService(repo(), PySparkGenerator(LazyGenerationClient(), judge=LazyReviewClient())).generate(
-                spec_id, body.request_id
-            )
+            return GenerationService(
+                repo(), PySparkGenerator(LazyGenerationClient(), judge=LazyReviewClient()),
+                readiness=lambda context: workflow().check_code_readiness(context),
+            ).generate(spec_id, body.request_id)
         except PipelineError as error:
             if error.code != "NEEDS_CLARIFICATION":
                 raise

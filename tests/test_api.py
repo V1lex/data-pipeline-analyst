@@ -502,6 +502,8 @@ def test_process_flow_requires_agreement_and_returns_reviewed_file(repository):
 
     class ProcessModel:
         def generate_response(self, **kwargs):
+            if "отдельный этап после TLC" in kwargs.get("system_instruction", ""):
+                return AnalystResponse(message="Требования полны.", is_complete=True)
             return AnalystResponse(message="После начала процесс завершается.", is_complete=False, process_graph=graph)
 
     with TestClient(create_app(auth_required=False, repository=repository, analyst_client=ProcessModel(), builder=MockSpecificationBuilder(), generation_client=CodeModel())) as client:
@@ -523,6 +525,8 @@ def test_process_clarification_is_a_persisted_conversation_turn(repository):
     graph = {"states": ["Начало", "Конец"], "transitions": [{"source": "Начало", "target": "Конец"}]}
     class ProcessModel:
         def generate_response(self, **kwargs):
+            if "отдельный этап после TLC" in kwargs.get("system_instruction", ""):
+                return AnalystResponse(message="Требования полны.", is_complete=True)
             return AnalystResponse(message="План готов.", is_complete=False, process_graph=graph)
     class QuestionsModel:
         def complete(self, *args, **kwargs):
@@ -540,3 +544,39 @@ def test_process_clarification_is_a_persisted_conversation_turn(repository):
         project = client.get(f"/api/v1/projects/{pid}").json()
         assert project["analyst"]["process_approved"] is True
         assert project["analyst"]["process_verification"]["status"] == "PROPERTY_HOLDS"
+
+
+def test_questions_before_graph_and_after_tlc_block_code_until_answered(repository):
+    import json
+    from agent.analyst.models import ClarificationQuestion, QuestionCategory
+    from agent.analyst.specification_builder import MockSpecificationBuilder
+    from api.app import create_app
+
+    graph = {"states": ["Проверка", "Успех", "Ошибка"], "transitions": [{"source": "Проверка", "target": "Успех", "condition": "валиден"}, {"source": "Проверка", "target": "Ошибка", "condition": "невалиден"}]}
+    class ClarifyingModel:
+        def generate_response(self, **kwargs):
+            system = kwargs.get("system_instruction", "")
+            messages = kwargs["messages"]
+            if "отдельный этап после TLC" in system:
+                dialogue = json.loads(messages[0].content)["dialogue"]
+                if not any("CSV" in m["content"] for m in dialogue if m["role"] == "user"):
+                    return AnalystResponse(message="Перед кодом уточним формат.", is_complete=False, clarification_questions=[ClarificationQuestion(category=QuestionCategory.SOURCES, question="Какой формат файла?")])
+                return AnalystResponse(message="Детали согласованы.", is_complete=True)
+            if messages[-1].content == "Обработай файл":
+                return AnalystResponse(message="Уточним процесс.", is_complete=False, process_graph=graph, clarification_questions=[ClarificationQuestion(category=QuestionCategory.BUSINESS_RULES, question="Что делать при ошибке?")])
+            return AnalystResponse(message="План готов.", is_complete=True, process_graph=graph)
+    code_model = CodeModel()
+    with TestClient(create_app(auth_required=False, repository=repository, analyst_client=ClarifyingModel(), builder=MockSpecificationBuilder(), generation_client=code_model)) as client:
+        pid = client.post("/api/v1/projects", json={"name": "two stages"}).json()["id"]
+        first = client.post(f"/api/v1/projects/{pid}/messages", json={"content": "Обработай файл"}).json()
+        assert first["response"]["process_graph"] is None
+        assert client.post(f"/api/v1/projects/{pid}/process/verify").status_code == 409
+        assert client.post(f"/api/v1/projects/{pid}/messages", json={"content": "При ошибке заверши обработку"}).status_code == 200
+        assert client.post(f"/api/v1/projects/{pid}/process/verify").json()["status"] == "PROPERTY_HOLDS"
+        question = client.post(f"/api/v1/projects/{pid}/process/code").json()
+        assert question["status"] == "NEEDS_CLARIFICATION"
+        assert "формат" in question["message"]
+        assert client.post(f"/api/v1/projects/{pid}/messages", json={"content": "Читай CSV"}).status_code == 200
+        code = client.post(f"/api/v1/projects/{pid}/process/code")
+        assert code.status_code == 200, code.text
+        assert code.json()["code_validation"] == "llm_reviewed"

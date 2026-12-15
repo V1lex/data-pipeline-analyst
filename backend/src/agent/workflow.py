@@ -304,6 +304,9 @@ class AnalystWorkflow:
             from agent.analyst.message_safety import prepare_analyst_message
 
             response.message = prepare_analyst_message(response.message)
+            if response.clarification_questions and response.process_graph is not None:
+                # A partially described process is not ready to be approved.
+                response.process_graph = None
             if (
                 not response.process_graph
                 and session.current_draft
@@ -361,6 +364,8 @@ class AnalystWorkflow:
         try:
             if not snapshot.get("process_graph"):
                 raise PipelineError("MODEL_INVALID", "Сначала постройте схему процесса.")
+            if (snapshot.get("last_response") or {}).get("clarification_questions"):
+                raise PipelineError("REQUIREMENTS_INCOMPLETE", "Сначала ответьте на вопросы по схеме в чате.")
             graph = ProcessGraph.model_validate(snapshot["process_graph"])
             verification = verify_process(graph) | {"run_id": str(uuid4())}
             status = verification["status"]
@@ -396,6 +401,8 @@ class AnalystWorkflow:
         lease, snapshot = self.repository.begin_dialogue(project_id)
         try:
             verification = snapshot.get("process_verification") or {}
+            if (snapshot.get("last_response") or {}).get("clarification_questions"):
+                raise PipelineError("REQUIREMENTS_INCOMPLETE", "Сначала ответьте на вопросы в чате.")
             if not snapshot.get("process_approved") or verification.get("status") != "PROPERTY_HOLDS":
                 raise PipelineError("VERIFICATION_REQUIRED", "Сначала согласуйте схему и дождитесь успешной проверки TLC.")
             if snapshot.get("process_code"):
@@ -403,10 +410,13 @@ class AnalystWorkflow:
             graph = ProcessGraph.model_validate(snapshot["process_graph"])
             context = VerifiedContext(
                 spec_id=project_id, spec_version=1, verification_run_id=verification["run_id"],
-                approved_requirements=("Построй PySpark по утверждённой схеме процесса. Если пользователь явно просит тестовый пример и разрешает выбрать детали самостоятельно, выбери разумные демонстрационные значения и укажи их как допущения; не выдавай их за реальные настройки. Иначе не выдумывай внешние сервисы, пути и данные: при недостатке требований попроси уточнить. Схема: " + json.dumps(graph.model_dump(mode="json"), ensure_ascii=False)),
+                approved_requirements=("Построй PySpark по утверждённой схеме процесса. Используй лишь технические решения, явно указанные пользователем или подтверждённые им после предложения. При недостатке требований попроси уточнить. Схема: " + json.dumps(graph.model_dump(mode="json"), ensure_ascii=False)),
                 messages=snapshot.get("history", []), behavioral_model=build_process_model(graph), verification_result=verification,
                 target_environment={"pyspark_version": "3.5.8", "extra_dependencies": []},
             )
+            readiness = self._code_readiness(context)
+            if readiness is not None:
+                return self._save_clarification(project_id, lease, snapshot, readiness)
             try:
                 code = generator.generate(context)
             except PipelineError as error:
@@ -418,6 +428,45 @@ class AnalystWorkflow:
             return snapshot["process_code"]
         finally:
             self.repository.abort_dialogue(project_id, lease)
+
+    def _code_readiness(self, context):
+        from agent.analyst.models import AnalystResponse, ChatMessage, Role
+        payload = {
+            "dialogue": context.messages,
+            "approved_requirements": context.approved_requirements,
+            "pipeline_specification": context.pipeline_specification,
+            "source_files": context.source_files,
+        }
+        response = self.client.generate_response(
+            messages=[ChatMessage(role=Role.USER, content=json.dumps(payload, ensure_ascii=False, default=str))],
+            system_instruction=(
+                "Проверь, достаточно ли согласованных требований для PySpark. Это отдельный этап после TLC. "
+                "Учитывай только явно указанные пользователем или отдельно подтверждённые им технические решения; "
+                "само согласие со схемой не подтверждает неозвученные форматы, хранилища и правила. "
+                "Не считай ранее предложенные моделью значения подтверждёнными без согласия пользователя. "
+                "Если деталей не хватает, верни is_complete=false и clarification_questions с конкретными вопросами. "
+                "Если пользователь просит тестовый пример и разрешает выбрать детали, предложи конкретные демонстрационные значения "
+                "и попроси подтвердить их до генерации. Не спрашивай уже согласованное. "
+                "Только если всех нужных деталей достаточно, верни is_complete=true и пустой clarification_questions. "
+                "В message отвечай по-русски; не генерируй код и не повторяй вопросы в message. "
+                "Верни строго JSON по схеме: " + json.dumps(AnalystResponse.model_json_schema(), ensure_ascii=False)
+            ),
+        )
+        if not isinstance(response, AnalystResponse):
+            raise PipelineError("LLM_INVALID_RESPONSE", "Не удалось проверить требования к коду. Попробуйте ещё раз.")
+        if response.clarification_questions:
+            return PipelineError("NEEDS_CLARIFICATION", "Требования нужно уточнить.", details={
+                "answer": response.message,
+                "questions": [q.question + (f" (Вариант: {q.suggestion})" if q.suggestion else "") for q in response.clarification_questions],
+            })
+        if not response.is_complete:
+            raise PipelineError("LLM_INVALID_RESPONSE", "Не удалось определить, какие требования к коду нужно уточнить. Попробуйте ещё раз.")
+        return None
+
+    def check_code_readiness(self, context):
+        error = self._code_readiness(context)
+        if error is not None:
+            raise error
 
     def _save_clarification(self, project_id, lease, snapshot, error):
         answer = str(error.details.get("answer") or "Уточните детали для подготовки кода.").strip()
