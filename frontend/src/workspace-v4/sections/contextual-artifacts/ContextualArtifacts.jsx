@@ -3,7 +3,7 @@ import { Icon } from '../../icons.jsx';
 import './artifacts.css';
 
 export default function ContextualArtifacts({ spec, generated, processCode }) {
-  const artifact = generated?.spec_id === spec?.id ? { id: generated.artifact_id, spec_id: spec.id, filename: generated.filename, validation: generated.code_validation } : (spec?.artifacts || []).filter(item => item.filename?.endsWith('.py')).at(-1);
+  const artifact = generated && spec?.id && generated.spec_id === spec.id ? { id: generated.artifact_id, spec_id: spec.id, filename: generated.filename, validation: generated.code_validation } : (spec?.artifacts || []).filter(item => item.filename?.endsWith('.py')).at(-1);
   const code = processCode || null;
   if (!code && !artifact) return null;
   const filename = code?.filename || artifact.filename;
