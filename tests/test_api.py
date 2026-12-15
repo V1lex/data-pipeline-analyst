@@ -580,3 +580,37 @@ def test_questions_before_graph_and_after_tlc_block_code_until_answered(reposito
         code = client.post(f"/api/v1/projects/{pid}/process/code")
         assert code.status_code == 200, code.text
         assert code.json()["code_validation"] == "llm_reviewed"
+
+
+def test_delegated_example_moves_past_repeated_questions(repository):
+    from agent.analyst.specification_builder import MockSpecificationBuilder
+    from api.app import create_app
+    graph = {"states": ["Проверка", "Конец"], "transitions": [{"source": "Проверка", "target": "Конец"}]}
+    old_question = "Какой формат и хранилище использовать?"
+    class DelegatingModel:
+        calls = 0
+        def generate_response(self, **kwargs):
+            system, messages = kwargs.get("system_instruction", ""), kwargs["messages"]
+            if "отдельный этап после TLC" in system:
+                return AnalystResponse(message="Все требования учтены.", is_complete=True)
+            if messages[-1].content.startswith("выбери"):
+                self.calls += 1
+                if self.calls == 1:
+                    return AnalystResponse(message=old_question, is_complete=False)
+                return AnalystResponse(message="Возьму локальный CSV; правило amount > 100.", is_complete=True, process_graph=graph)
+            return AnalystResponse(message="План готов.", is_complete=True, process_graph=graph)
+    model = DelegatingModel()
+    with TestClient(create_app(auth_required=False, repository=repository, analyst_client=model, builder=MockSpecificationBuilder(), generation_client=CodeModel())) as client:
+        pid = client.post("/api/v1/projects", json={"name": "delegated example"}).json()["id"]
+        assert client.post(f"/api/v1/projects/{pid}/messages", json={"content": "Построй процесс"}).status_code == 200
+        assert client.post(f"/api/v1/projects/{pid}/process/verify").json()["status"] == "PROPERTY_HOLDS"
+        lease, snapshot = repository.begin_dialogue(pid)
+        snapshot["history"].append({"role": "model", "content": old_question})
+        repository.commit_dialogue(pid, lease, snapshot, assistant=old_question)
+        result = client.post(f"/api/v1/projects/{pid}/messages", json={"content": "выбери всё сам для теста, только amount > 100"})
+        assert result.status_code == 200, result.text
+        assert "amount > 100" in result.json()["response"]["message"]
+        assert model.calls == 2
+        code = client.post(f"/api/v1/projects/{pid}/process/code")
+        assert code.status_code == 200, code.text
+        assert code.json()["code_validation"] == "llm_reviewed"

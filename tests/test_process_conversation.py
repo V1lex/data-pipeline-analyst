@@ -213,3 +213,78 @@ def test_questions_block_publishing_new_process_graph():
     assert result["response"]["process_graph"] is None
     assert repository.commit_dialogue.call_args.args[2].get("process_graph") is None
     assert "Всё верно?" not in result["response"]["message"]
+
+
+def test_explicit_delegation_retries_repeated_questions_and_keeps_user_condition():
+    graph = {"states": ["Начало", "Конец"], "transitions": [{"source": "Начало", "target": "Конец", "condition": None}]}
+    old_question = "Какие формат и хранилище использовать?"
+    repository, client = Mock(), Mock()
+    repository.begin_dialogue.return_value = (uuid4(), {"history": [{"role": "model", "content": old_question}], "process_graph": graph, "process_approved": True, "process_verification": {"status": "PROPERTY_HOLDS"}})
+    repository.selected_source_files.return_value = []
+    client.generate_response.side_effect = [
+        AnalystResponse(message=old_question, is_complete=False),
+        AnalystResponse(message="Для теста выбрал локальный CSV; проверка amount > 100.", is_complete=True, process_graph=graph),
+    ]
+    result = AnalystWorkflow(repository, client, Mock()).send(uuid4(), "выбери всё сам, мне чисто протестить, amount > 100 сделай только")
+    assert client.generate_response.call_count == 2
+    assert "amount > 100" in result["response"]["message"]
+    assert "демонстрацион" in client.generate_response.call_args.kwargs["system_instruction"].lower()
+    assert repository.commit_dialogue.call_args.args[2]["process_approved"] is True
+
+
+def test_ordinary_missing_details_do_not_activate_delegation_retry():
+    repository, client = Mock(), Mock()
+    repository.begin_dialogue.return_value = (uuid4(), {})
+    repository.selected_source_files.return_value = []
+    client.generate_response.return_value = AnalystResponse(message="Какой формат файла?", is_complete=False)
+    AnalystWorkflow(repository, client, Mock()).send(uuid4(), "Построй процесс обработки файла")
+    assert client.generate_response.call_count == 1
+
+
+def test_user_condition_reaches_separate_code_review_requirements():
+    from pipeline_generator.models import GeneratedCode
+    graph = {"states": ["Начало", "Конец"], "transitions": [{"source": "Начало", "target": "Конец"}]}
+    repository, client, generator = Mock(), Mock(), Mock()
+    repository.begin_dialogue.return_value = (uuid4(), {"history": [{"role": "user", "content": "выбери всё сам для теста, только amount > 100"}], "process_graph": graph, "process_approved": True, "process_verification": {"engine": "TLC", "status": "PROPERTY_HOLDS", "run_id": str(uuid4()), "statistics": {"states_generated": 2, "distinct_states": 2, "depth": 2}}})
+    client.generate_response.return_value = AnalystResponse(message="Готово", is_complete=True)
+    generator.generate.return_value = GeneratedCode(filename="process.py", content="print(1)", requirements=[], notes=[], provider="test", model="test")
+    AnalystWorkflow(repository, client, Mock()).generate_process_code(uuid4(), generator)
+    assert "amount > 100" in generator.generate.call_args.args[0].approved_requirements
+    assert "не требуй повторного подтверждения" in client.generate_response.call_args.kwargs["system_instruction"]
+
+
+def test_delegation_detection_does_not_override_a_refusal():
+    from agent.workflow import _explicitly_delegates_choices
+    assert _explicitly_delegates_choices("выбери всё сам, мне чисто протестить")
+    assert _explicitly_delegates_choices("я тебе сказал самому выбрать")
+    assert not _explicitly_delegates_choices("не выбирай всё сам, спроси меня")
+    assert not _explicitly_delegates_choices("мне нужен тестовый пример")
+
+
+def test_readiness_retries_unnecessary_questions_after_user_delegates_demo_choices():
+    from agent.analyst.models import ClarificationQuestion, QuestionCategory
+    from pipeline_generator.models import GeneratedCode
+    graph = {"states": ["Начало", "Конец"], "transitions": [{"source": "Начало", "target": "Конец"}]}
+    repository, client, generator = Mock(), Mock(), Mock()
+    repository.begin_dialogue.return_value = (uuid4(), {"history": [{"role": "user", "content": "выбери всё сам для теста, только amount > 100"}], "process_graph": graph, "process_approved": True, "process_verification": {"engine": "TLC", "status": "PROPERTY_HOLDS", "run_id": str(uuid4()), "statistics": {"states_generated": 2, "distinct_states": 2, "depth": 2}}})
+    client.generate_response.side_effect = [
+        AnalystResponse(message="Уточним детали", is_complete=False, clarification_questions=[ClarificationQuestion(category=QuestionCategory.SOURCES, question="Какой формат файла?")]),
+        AnalystResponse(message="Формат выберу для теста", is_complete=True),
+    ]
+    generator.generate.return_value = GeneratedCode(filename="process.py", content="print(1)", requirements=[], notes=[], provider="test", model="test")
+    result = AnalystWorkflow(repository, client, Mock()).generate_process_code(uuid4(), generator)
+    assert result["filename"] == "process.py"
+    assert client.generate_response.call_count == 2
+    assert "amount > 100" in generator.generate.call_args.args[0].approved_requirements
+
+
+def test_readiness_does_not_skip_questions_if_second_attempt_still_needs_them():
+    from agent.analyst.models import ClarificationQuestion, QuestionCategory
+    graph = {"states": ["Начало", "Конец"], "transitions": [{"source": "Начало", "target": "Конец"}]}
+    repository, client, generator = Mock(), Mock(), Mock()
+    repository.begin_dialogue.return_value = (uuid4(), {"history": [{"role": "user", "content": "выбери всё сам для теста"}], "process_graph": graph, "process_approved": True, "process_verification": {"engine": "TLC", "status": "PROPERTY_HOLDS", "run_id": str(uuid4()), "statistics": {"states_generated": 2, "distinct_states": 2, "depth": 2}}})
+    client.generate_response.return_value = AnalystResponse(message="Безопасный вариант не определён.", is_complete=False, clarification_questions=[ClarificationQuestion(category=QuestionCategory.SOURCES, question="Какой источник использовать?")])
+    result = AnalystWorkflow(repository, client, Mock()).generate_process_code(uuid4(), generator)
+    assert result["status"] == "NEEDS_CLARIFICATION"
+    assert client.generate_response.call_count == 2
+    generator.generate.assert_not_called()
