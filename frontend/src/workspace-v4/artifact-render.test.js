@@ -15,3 +15,15 @@ test('chat renders while no code has been generated', async () => {
     assert.match(result, /specifications\/s1\/artifacts\/a1/);
   } finally { await server.close(); }
 });
+
+test('completed code does not repeat TLC status after the download', async () => {
+  const server = await createServer({ configFile: false, esbuild: { jsx: 'automatic' }, server: { middlewareMode: true }, appType: 'custom', logLevel: 'silent' });
+  try {
+    const { default: WorkflowActions } = await server.ssrLoadModule('/src/workspace-v4/WorkflowActions.jsx');
+    const state = { spec: { artifacts: [{ filename: 'result.py' }] } };
+    const view = { snapshot: {}, verified: true, verdict: { status: 'PROPERTY_HOLDS' } };
+    const html = renderToStaticMarkup(React.createElement(WorkflowActions, { state, view }));
+    assert.doesNotMatch(html, /TLC/);
+    assert.doesNotMatch(html, /Получить код/);
+  } finally { await server.close(); }
+});

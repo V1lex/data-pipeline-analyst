@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { layoutProcessGraph } from './process-graph.js';
+import { layoutProcessGraph, routedProcessPath } from './process-graph.js';
 
 test('leaves room between long state labels and transition labels', () => {
   const graph = { states: ['Получение технического идентификатора файла и проверка, загружался ли он ранее', 'Отправка сообщения об успешной загрузке'], transitions: [
@@ -72,4 +72,21 @@ test('keeps ordinary conditional branches close to their source and destination'
   ] };
   const { edges } = layoutProcessGraph(graph);
   assert.ok(edges.every(edge => edge.type === 'localBranch'));
+});
+
+test('all branches and incoming merges use curves even without labels', () => {
+  const graph = { states: ['start', 'left', 'right', 'finish'], transitions: [
+    { source: 'start', target: 'left' }, { source: 'start', target: 'right' },
+    { source: 'left', target: 'finish' }, { source: 'right', target: 'finish' },
+  ] };
+  const { edges } = layoutProcessGraph(graph);
+  assert.ok(edges.every(edge => ['routed', 'localBranch'].includes(edge.type)));
+});
+
+
+test('long branches bend smoothly and end at their target node', () => {
+  const path = routedProcessPath(100, 40, 100, 900, 420);
+  assert.match(path, /^M 100 40 C /);
+  assert.match(path, / C .* 100 900$/);
+  assert.doesNotMatch(path, /L 100 8\d\d L/);
 });

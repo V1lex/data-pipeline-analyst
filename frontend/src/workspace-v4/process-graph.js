@@ -49,13 +49,19 @@ export function layoutProcessGraph({ states, transitions }) {
     const alternatives = edges.filter(other => other.source === edge.source && other.target === edge.target).length;
     if (alternatives > 1 || target.y - source.y > 300) {
       const side = lane % 2 === 0 ? 1 : -1;
-      const distance = 260 + Math.floor(lane / 2) * 260;
+      const distance = 160 + Math.floor(lane / 2) * 160;
       edge.type = 'routed';
       edge.data = { laneX: side > 0 ? right + distance : left - distance };
       lane++;
-    } else if (edge.label) {
+    } else if (edge.label || edges.filter(other => other.source === edge.source).length > 1 || edges.filter(other => other.target === edge.target).length > 1) {
       edge.type = 'localBranch';
     }
   }
   return { nodes, edges };
+}
+
+// Route long alternatives around the graph with smooth, individually terminating arrows.
+export function routedProcessPath(sourceX, sourceY, targetX, targetY, laneX) {
+  const bend = Math.min(90, Math.max(35, (targetY - sourceY) / 3));
+  return `M ${sourceX} ${sourceY} C ${sourceX} ${sourceY + bend} ${laneX} ${sourceY + bend} ${laneX} ${sourceY + bend * 1.5} L ${laneX} ${targetY - bend * 1.5} C ${laneX} ${targetY - bend} ${targetX} ${targetY - bend} ${targetX} ${targetY}`;
 }

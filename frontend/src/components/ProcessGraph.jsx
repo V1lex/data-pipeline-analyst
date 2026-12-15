@@ -1,6 +1,6 @@
 import { useMemo } from 'react';
 import { Background, BaseEdge, Controls, EdgeLabelRenderer, MarkerType, Position, ReactFlow, getBezierPath } from '@xyflow/react';
-import { layoutProcessGraph } from '../workspace-v4/process-graph.js';
+import { layoutProcessGraph, routedProcessPath } from '../workspace-v4/process-graph.js';
 import '@xyflow/react/dist/style.css';
 
 const edgeOptions = {
@@ -13,13 +13,13 @@ const edgeOptions = {
 
 function RoutedEdge({ id, sourceX, sourceY, targetX, targetY, data, label, markerEnd, style }) {
   const laneX = data.laneX;
-  const path = `M ${sourceX} ${sourceY} L ${sourceX} ${sourceY + 35} L ${laneX} ${sourceY + 35} L ${laneX} ${targetY - 35} L ${targetX} ${targetY - 35} L ${targetX} ${targetY}`;
+  const path = routedProcessPath(sourceX, sourceY, targetX, targetY, laneX);
   return <><BaseEdge id={id} path={path} markerEnd={markerEnd} style={style}/>{label && <EdgeLabelRenderer><div className="pa-process-edge-label" style={{ transform: `translate(-50%, -50%) translate(${laneX}px, ${sourceY + 75}px)` }}>{label}</div></EdgeLabelRenderer>}</>;
 }
 
 function LocalBranch({ id, sourceX, sourceY, targetX, targetY, label, markerEnd, style }) {
   const [path, labelX, labelY] = getBezierPath({ sourceX, sourceY, targetX, targetY, sourcePosition: Position.Bottom, targetPosition: Position.Top });
-  return <><BaseEdge id={id} path={path} markerEnd={markerEnd} style={style}/><EdgeLabelRenderer><div className="pa-process-edge-label" style={{ transform: `translate(-50%, -50%) translate(${labelX}px, ${labelY}px)` }}>{label}</div></EdgeLabelRenderer></>;
+  return <><BaseEdge id={id} path={path} markerEnd={markerEnd} style={style}/>{label && <EdgeLabelRenderer><div className="pa-process-edge-label" style={{ transform: `translate(-50%, -50%) translate(${labelX}px, ${labelY}px)` }}>{label}</div></EdgeLabelRenderer>}</>;
 }
 
 const edgeTypes = { routed: RoutedEdge, localBranch: LocalBranch };
@@ -27,14 +27,22 @@ const edgeTypes = { routed: RoutedEdge, localBranch: LocalBranch };
 export default function ProcessGraph({ graph, expanded = false }) {
   const { nodes, edges } = useMemo(() => {
     const layout = layoutProcessGraph(graph);
+    // React Flow normally fits only node bounds, so include invisible bounds for
+    // routed curves and their labels to keep them inside the initial viewport.
+    const lanes = layout.edges.filter(edge => edge.type === 'routed').map(edge => edge.data.laneX);
+    const extentNodes = lanes.length ? [Math.min(...lanes) - 120, Math.max(...lanes) + 120].map((x, index) => ({
+      id: `route-extent-${index}`, position: { x, y: 0 }, data: { label: '' },
+      draggable: false, selectable: false, focusable: false, ariaHidden: true,
+      style: { width: 1, height: 1, minWidth: 1, padding: 0, border: 0, opacity: 0, pointerEvents: 'none' },
+    })) : [];
     return {
-      nodes: layout.nodes.map(node => ({
+      nodes: [...layout.nodes.map(node => ({
         ...node, sourcePosition: Position.Bottom, targetPosition: Position.Top,
-      })),
+      })), ...extentNodes],
       edges: layout.edges,
     };
   }, [graph]);
-  const height = (nodes.at(-1)?.position.y ?? 0) + 220;
+  const height = Math.max(0, ...nodes.map(node => node.position.y)) + 220;
 
   return <section className="pa-process-graph" aria-label="Схема процесса"
     style={{ '--pa-process-graph-height': `${height}px` }}>
