@@ -45,7 +45,7 @@ export class WorkspaceController {
     this.state = {
       projects: [], projectId: null, project: null, specId: null, spec: null,
       text: '', busy: '', error: '', pendingMessage: null, generated: null, attachments: [],
-      loadingProject: false, loadingSpec: false,
+      loadingProject: false, loadingSpec: false, debugPayload: null,
     };
   }
   getSnapshot = () => this.state;
@@ -90,7 +90,8 @@ export class WorkspaceController {
     ++this.specRead;
     this._remember(id);
     this._set({ projectId: id, project: null, specId: null, spec: null, generated: null,
-      text: '', error: '', pendingMessage: null, attachments: [], loadingProject: Boolean(id), loadingSpec: false });
+      text: '', error: '', pendingMessage: null, attachments: [], loadingProject: Boolean(id), loadingSpec: false,
+      debugPayload: null });
     if (!id) return;
     try {
       const project = await this.api(`/projects/${id}`);
@@ -138,7 +139,8 @@ export class WorkspaceController {
         ++this.specRead;
         this._remember(null);
         Object.assign(patch, { projectId: null, project: null, specId: null, spec: null,
-          generated: null, text: '', pendingMessage: null, loadingProject: false, loadingSpec: false });
+          generated: null, text: '', pendingMessage: null, loadingProject: false, loadingSpec: false,
+          debugPayload: null });
       }
       this._set(patch);
       return true;
@@ -215,6 +217,7 @@ export class WorkspaceController {
       if (turn.response?.message) messages.push({ id: `${id}:ack-assistant:${messages.length}`, role: 'assistant', content: turn.response.message });
       ++this.specRead;
       this._set({ text: '', attachments: [], pendingMessage: null, specId: null, spec: null, generated: null,
+        debugPayload: turn.debug || null,
         project: { ...previous, messages, analyst: turn.response ? { ...previous?.analyst, last_response: turn.response, state: turn.state } : previous?.analyst } });
       const project = await this.api(`/projects/${id}`);
       this._set({ project, text: '', pendingMessage: null, projects: this.state.projects.map(item => item.id === id ? { ...item, name: project.name } : item) });

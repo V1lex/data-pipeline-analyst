@@ -1,4 +1,4 @@
-"""Translate a process DAG into a standalone model for the existing TLC checker."""
+"""Validate and send process formal models to the existing TLC checker."""
 
 import os
 
@@ -44,8 +44,9 @@ def build_process_model(graph: ProcessGraph) -> dict:
     }
 
 
-def verify_process(graph: ProcessGraph) -> dict:
-    result = check_model(build_process_model(graph), timeout=float(os.getenv("TLC_TIMEOUT", "30")))
+def verify_formal_model(formal_model: dict) -> dict:
+    """Pass the agent-authored formal_check JSON through without rebuilding it."""
+    result = check_model(formal_model, timeout=float(os.getenv("TLC_TIMEOUT", "30")))
     if result.get("validation", {}).get("status") == "MODEL_INVALID":
         return {"engine": "TLC", "status": "MODEL_INVALID"}
     runner = result.get("runner") or {}
@@ -55,16 +56,33 @@ def verify_process(graph: ProcessGraph) -> dict:
         return {"engine": "TLC", "status": "TIMEOUT"}
     if any(output.get("status") == "state_limit_reached" for output in outputs):
         return {"engine": "TLC", "status": "STATE_LIMIT_REACHED"}
-    if not outputs or len(parsed) != len(outputs) or any(output.get("status") != "success" for output in outputs):
+    if (
+        not outputs
+        or len(parsed) != len(outputs)
+        or any(output.get("status") != "success" for output in outputs)
+    ):
         return {"engine": "TLC", "status": "INFRASTRUCTURE_ERROR"}
-    result = next((item for item in parsed if item.get("status") != "PROPERTY_HOLDS"), {"status": "PROPERTY_HOLDS"})
+    result = next(
+        (item for item in parsed if item.get("status") != "PROPERTY_HOLDS"),
+        {"status": "PROPERTY_HOLDS"},
+    )
     verification = {"engine": "TLC", "status": result["status"]}
+    if result.get("property_id"):
+        verification["property_id"] = result["property_id"]
+    if result.get("counterexample"):
+        verification["counterexample"] = result["counterexample"]
     statistics = next((item.get("statistics") for item in parsed if item.get("statistics")), None)
     if statistics:
         verification["statistics"] = statistics
-    if result["status"] == "PROPERTY_UNREACHABLE":
+    return verification
+
+
+def verify_process(graph: ProcessGraph) -> dict:
+    """Compatibility adapter for callers that still provide a process graph."""
+    verification = verify_formal_model(build_process_model(graph))
+    if verification["status"] == "PROPERTY_UNREACHABLE":
         for index, state in enumerate(graph.states, start=1):
-            if result.get("property_id") == f"ReachS{index}":
+            if verification.get("property_id") == f"ReachS{index}":
                 verification["unreachable_state"] = state
                 break
     return verification

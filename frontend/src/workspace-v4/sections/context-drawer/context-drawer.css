@@ -105,6 +105,58 @@
   overflow-wrap: anywhere;
 }
 
+/* TEMPORARY: remove with AgentDebugPanel after formal_model debugging is complete. */
+.pa-agent-debug {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  min-height: 100%;
+  padding-top: 20px;
+}
+
+.pa-agent-debug__notice {
+  padding: 11px 13px;
+  border: 1px solid #e5d7b4;
+  border-radius: 9px;
+  color: #67552e;
+  background: #fbf6e8;
+  font-size: 13px;
+  line-height: 1.55;
+}
+
+.pa-agent-debug__toolbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  color: var(--pa-muted, #807e76);
+  font-size: 13px;
+}
+
+.pa-agent-debug__toolbar .pa-button {
+  flex: none;
+  padding: 7px 10px;
+}
+
+.pa-agent-debug__json {
+  flex: 1 1 auto;
+  min-height: 200px;
+  max-height: calc(100dvh - 220px);
+  margin: 0;
+  padding: 14px;
+  overflow: auto;
+  border: 1px solid var(--pa-line, #e4e2dc);
+  border-radius: 9px;
+  color: #292824;
+  background: #f5f4f0;
+  font: 12px/1.55 ui-monospace, SFMono-Regular, Consolas, monospace;
+  tab-size: 2;
+}
+
+.pa-agent-debug__json code {
+  font: inherit;
+}
+
 .pa-context-drawer__scrim {
   display: none;
 }

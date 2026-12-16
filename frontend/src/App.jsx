@@ -7,9 +7,13 @@ import { WorkspaceController, selectWorkspace } from './workspace-v4/state.js';
 import { installGraphDragRecovery } from './workspace-v4/graph-drag-recovery.js';
 import { SchemaPanel } from './workspace-v4/Inspector.jsx';
 import WorkflowActions from './workspace-v4/WorkflowActions.jsx';
+import AgentDebugPanel from './workspace-v4/AgentDebugPanel.jsx';
 import { Icon } from './workspace-v4/icons.jsx';
 import { AccountSettings, SignIn } from './workspace-v4/Account.jsx';
 import { request, errorText } from './api/client.js';
+
+// TEMPORARY: set to true to restore the agent JSON debug panel.
+const SHOW_AGENT_DEBUG_PANEL = false;
 
 function useMedia(query) {
   const [matches,setMatches] = useState(() => window.matchMedia(query).matches);
@@ -63,16 +67,18 @@ function Workspace({ user, onUpdated, onLogout, onSignedOut }) {
         <div className="pa-conversation-title">{state.project?.name || (state.loadingProject ? 'Открываем диалог…' : '')}</div>
         {state.project && <div className="pa-header-actions">
           <button className={`pa-header-action${drawer === 'schema' ? ' is-active' : ''}`} onClick={event => openDrawer('schema',event)} aria-expanded={drawer === 'schema'}><Icon name="schema"/><span>Схема</span></button>
+          {SHOW_AGENT_DEBUG_PANEL && state.debugPayload && <button className={`pa-header-action${drawer === 'agent-debug' ? ' is-active' : ''}`} onClick={event => openDrawer('agent-debug',event)} aria-expanded={drawer === 'agent-debug'} title="Временная панель отладки"><Icon name="code"/><span>JSON агента</span></button>}
         </div>}
       </header>
       <Conversation project={state.project} loading={state.loadingProject} text={state.text} busy={state.busy} pendingMessage={state.pendingMessage} error={drawer ? '' : state.error} attachments={state.attachments} onAttachFiles={files => store.attachFiles(files)} onRemoveAttachment={id => store.removeAttachment(id)} onTextChange={value => store.setText(value)} onSend={event => { event.preventDefault(); void store.send(); }} onDismissError={() => store.dismissError()}
         artifacts={<ContextualArtifacts spec={state.spec} generated={state.generated} processCode={view.snapshot.process_code}/>}
         actions={<WorkflowActions state={state} view={view} onApprove={() => void store.approveAndVerify()} onGenerate={() => void store.generateApprovedCode()} onEdit={() => document.querySelector('.pa-conversation__composer textarea')?.focus()}/> }/>
     </main>
-    <ContextDrawer mode={drawer} title="Схема" onClose={() => setDrawer(null)} openerRef={openerRef} fallbackFocusRef={composerFocusRef}>
+    <ContextDrawer mode={drawer} title={drawer === 'agent-debug' ? 'JSON ответа агента' : 'Схема'} onClose={() => setDrawer(null)} openerRef={openerRef} fallbackFocusRef={composerFocusRef}>
       {state.error && <div className="pa-drawer-error" role="alert"><p>{state.error}</p><button type="button" className="pa-text-button" onClick={() => store.dismissError()}>Закрыть ошибку</button></div>}
       {state.busy && <p className="pa-inspector-muted" role="status">{state.busy}</p>}
       {drawer === 'schema' && <SchemaPanel {...inspectorProps}/> }
+      {SHOW_AGENT_DEBUG_PANEL && drawer === 'agent-debug' && <AgentDebugPanel payload={state.debugPayload}/>}
     </ContextDrawer>
     {accountOpen && <AccountSettings user={user} onClose={() => setAccountOpen(false)} onUpdated={onUpdated} onLogout={onLogout} onSignedOut={onSignedOut}/>}
   </div>;
