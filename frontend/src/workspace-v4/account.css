@@ -1,0 +1,58 @@
+.pa-account-screen { min-height: 100dvh; display: grid; place-content: center; padding: 28px 20px; background: var(--pa-canvas); }
+.pa-account-brand { display: flex; align-items: center; justify-content: center; gap: 12px; margin-bottom: 30px; font-size: 22px; font-weight: 650; }
+.pa-account-screen:has(.pa-auth-dialog) .pa-account-brand { position: absolute; top: 28px; left: 32px; margin: 0; }
+.pa-account-card { justify-self: center; width: min(100%, 410px); padding: 30px; border: 1px solid var(--pa-line); border-radius: 20px; background: var(--pa-surface); }
+.pa-account-card h1 { margin: 0; font-size: 25px; line-height: 1.25; }
+.pa-account-intro { margin: 10px 0 24px; color: var(--pa-muted); line-height: 1.5; }
+.pa-account-form { display: grid; gap: 16px; }
+.pa-account-form label { display: grid; gap: 7px; color: var(--pa-text); font-size: 14px; font-weight: 500; }
+.pa-account-form input { width: 100%; min-width: 0; min-height: 44px; padding: 10px 12px; border: 1px solid #d5d3cb; border-radius: 9px; color: var(--pa-text); background: white; font-size: 16px; }
+.pa-account-form input:focus-visible { outline: 2px solid #8b897d; outline-offset: 1px; }
+.pa-account-password { position: relative; display: block; }
+.pa-account-password input { padding-right: 52px; }
+.pa-account-password__toggle { position: absolute; top: 50%; right: 4px; display: grid; place-items: center; width: 40px; height: 36px; padding: 0; border: 0; border-radius: 8px; color: #77756c; background: transparent; transform: translateY(-50%); }
+.pa-account-password__toggle:hover { background: #f1f0eb; color: var(--pa-text); }
+.pa-account-hint,.pa-account-warning,.pa-account-notice,.pa-account-error { margin: 0; font-size: 13px; line-height: 1.5; }
+.pa-account-hint { color: var(--pa-muted); margin-top: -8px; }
+.pa-account-warning,.pa-account-notice { padding: 12px; border-radius: 9px; background: #f3f1e9; color: #5e594a; }
+.pa-account-error { color: #a13e35; }
+.pa-account-primary { width: 100%; min-height: 44px; padding: 10px 16px; border: 0; border-radius: 9px; background: #302f2b; color: #fff; font-weight: 500; }
+.pa-account-primary:hover:not(:disabled) { background: #47463f; }
+.pa-account-links { display: flex; flex-direction: column; align-items: center; gap: 4px; margin-top: 16px; }
+.pa-account-link { min-height: 36px; padding: 8px 12px; border: 0; border-radius: 8px; background: transparent; color: #625f55; font-size: 14px; }
+.pa-account-link:hover { text-decoration: underline; }
+.pa-account-dialog { width: min(440px, calc(100vw - 32px)); max-height: calc(100dvh - 32px); padding: 28px; border: 1px solid var(--pa-line); border-radius: 18px; background: var(--pa-surface); color: var(--pa-text); animation: pa-dialog-enter 180ms ease-out both; }
+.pa-account-dialog::backdrop { background: rgb(30 29 26 / 40%); animation: pa-backdrop-enter 180ms ease-out both; }
+.pa-account-dialog.is-closing { animation: pa-dialog-leave 160ms ease-in both; }
+.pa-account-dialog.is-closing::backdrop { animation: pa-backdrop-leave 160ms ease-in both; }
+.pa-auth-dialog h1 { margin: 0; font-size: 25px; line-height: 1.25; }
+.pa-auth-view { animation: pa-view-enter 180ms ease-out both; }
+.pa-auth-view.is-switching { animation: pa-view-leave 140ms ease-in both; pointer-events: none; }
+.pa-account-dialog__header { display: flex; align-items: center; justify-content: space-between; gap: 16px; }
+.pa-account-dialog__header h2 { margin: 0; font-size: 20px; line-height: 1.3; }
+.pa-account-dialog__header button { display: grid; place-items: center; flex: 0 0 36px; width: 36px; height: 36px; border: 0; border-radius: 8px; background: transparent; }
+.pa-account-dialog__header button:hover { background: #f1f0eb; }
+.pa-account-identity { display: flex; align-items: center; gap: 14px; margin: 24px 0; min-width: 0; }
+.pa-account-identity div { min-width: 0; overflow-wrap: anywhere; }
+.pa-account-identity strong { font-weight: 600; }
+.pa-account-identity p { margin: 4px 0 0; color: var(--pa-muted); font-size: 13px; }
+.pa-account-avatar { display: grid; place-items: center; flex: 0 0 46px; width: 46px; height: 46px; border-radius: 50%; background: #999787; color: white; font-size: 19px; }
+.pa-account-setting { display: flex; align-items: center; justify-content: space-between; gap: 12px; width: 100%; min-height: 44px; margin-top: 12px; padding: 10px 12px; border: 1px solid var(--pa-line); border-radius: 9px; background: transparent; text-align: left; font-size: 14px; }
+.pa-account-setting:hover { background: #f5f4f0; }
+.pa-account-setting span { color: var(--pa-muted); font-size: 22px; line-height: 1; }
+.pa-account-logout { color: #9c4a41; }
+.pa-account-dialog button:focus:not(:focus-visible) { outline: none; }
+.pa-account-dialog button:focus-visible { outline: 2px solid #8b897d; outline-offset: 2px; }
+.pa-account-notice-dialog { width: min(400px, calc(100vw - 32px)); }
+.pa-account-notice-copy { margin: 20px 0 0; color: #625f55; font-size: 14px; line-height: 1.65; }
+.pa-account-dialog__actions { display: flex; justify-content: flex-end; margin-top: 24px; }
+.pa-account-dialog__actions .pa-account-primary { width: auto; min-width: 112px; }
+.pa-account-dialog .pa-account-notice,.pa-account-dialog .pa-account-error { margin-top: 12px; }
+@keyframes pa-dialog-enter { from { opacity: 0; transform: translateY(8px) scale(.985); } to { opacity: 1; transform: translateY(0) scale(1); } }
+@keyframes pa-dialog-leave { to { opacity: 0; transform: translateY(5px) scale(.99); } }
+@keyframes pa-backdrop-enter { from { opacity: 0; } to { opacity: 1; } }
+@keyframes pa-backdrop-leave { to { opacity: 0; } }
+@keyframes pa-view-enter { from { opacity: 0; transform: translateY(5px); } to { opacity: 1; transform: translateY(0); } }
+@keyframes pa-view-leave { to { opacity: 0; transform: translateY(-4px); } }
+@media (max-width: 480px) { .pa-account-card { padding: 24px 20px; } .pa-account-dialog { padding: 22px 20px; } .pa-account-screen:has(.pa-auth-dialog) .pa-account-brand { top: 20px; left: 20px; } }
+@media (prefers-reduced-motion: reduce) { .pa-account-dialog,.pa-account-dialog::backdrop,.pa-auth-view { animation-duration: 1ms !important; } }

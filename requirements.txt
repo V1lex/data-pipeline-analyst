@@ -1,0 +1,2 @@
+# Compatibility for pip. Canonical dependencies live in backend/pyproject.toml.
+-e ./backend
