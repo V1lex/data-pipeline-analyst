@@ -48,6 +48,7 @@ def _same_answer_as_before(response, history) -> bool:
 
 
 def _demo_suggestions(questions) -> list[str] | None:
+    if not questions:
         return None
     suggestions: list[str] = []
     for question in questions:
