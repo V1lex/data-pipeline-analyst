@@ -24,7 +24,16 @@ from pipeline_generator.generator import PySparkGenerator
 from pipeline_generator.service import GenerationService
 from pipeline_generator.storage import PostgresRepository
 
-from api.auth import COOKIE, SESSION_DAYS, Accounts, LoginRequest, RegisterRequest, RenameRequest
+from api.auth import (
+    COOKIE,
+    SESSION_DAYS,
+    Accounts,
+    ChangeEmailRequest,
+    ChangePasswordRequest,
+    LoginRequest,
+    RegisterRequest,
+    RenameRequest,
+)
 from api.schemas import (
     ExecutionRequest,
     FileIngestionRequest,
@@ -174,6 +183,21 @@ def create_app(*, repository=None, analyst_client=None, builder=None, generation
     @app.patch("/api/v1/auth/me")
     def rename_user(body: RenameRequest, request: Request):
         return Accounts(repo()).rename(request.state.user["id"], body.name)
+
+    @app.patch("/api/v1/auth/email")
+    def change_email(body: ChangeEmailRequest, request: Request):
+        return Accounts(repo()).change_email(
+            request.state.user["id"], body.current_password, body.email
+        )
+
+    @app.patch("/api/v1/auth/password")
+    def change_password(body: ChangePasswordRequest, request: Request, response: FastAPIResponse):
+        accounts = Accounts(repo())
+        accounts.change_password(
+            request.state.user["id"], body.current_password, body.new_password
+        )
+        set_session(response, accounts.new_session(request.state.user["id"]), request)
+        return {"ok": True}
 
     @app.post("/api/v1/auth/logout")
     def logout(request: Request, response: FastAPIResponse):
