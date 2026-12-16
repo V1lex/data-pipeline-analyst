@@ -2,6 +2,8 @@ from uuid import uuid4
 
 import pytest
 from agent.analyst.models import AnalystResponse
+from agent.process_graph import ProcessGraph
+from agent.process_verification import build_process_model
 from fastapi.testclient import TestClient
 from pipeline_generator.models import Completion
 
@@ -504,7 +506,7 @@ def test_process_flow_requires_agreement_and_returns_reviewed_file(repository):
         def generate_response(self, **kwargs):
             if "отдельный этап после TLC" in kwargs.get("system_instruction", ""):
                 return AnalystResponse(message="Требования полны.", is_complete=True)
-            return AnalystResponse(message="После начала процесс завершается.", is_complete=False, process_graph=graph)
+            return AnalystResponse(message="После начала процесс завершается.", is_complete=False, process_graph=graph, formal_model=build_process_model(ProcessGraph.model_validate(graph)))
 
     with TestClient(create_app(auth_required=False, repository=repository, analyst_client=ProcessModel(), builder=MockSpecificationBuilder(), generation_client=CodeModel())) as client:
         pid = client.post("/api/v1/projects", json={"name": "process"}).json()["id"]
@@ -527,7 +529,7 @@ def test_process_clarification_is_a_persisted_conversation_turn(repository):
         def generate_response(self, **kwargs):
             if "отдельный этап после TLC" in kwargs.get("system_instruction", ""):
                 return AnalystResponse(message="Требования полны.", is_complete=True)
-            return AnalystResponse(message="План готов.", is_complete=False, process_graph=graph)
+            return AnalystResponse(message="План готов.", is_complete=False, process_graph=graph, formal_model=build_process_model(ProcessGraph.model_validate(graph)))
     class QuestionsModel:
         def complete(self, *args, **kwargs):
             return Completion(text='{"status":"NEEDS_CLARIFICATION","answer":"Уточните данные.","filename":"","content":"","requirements":[],"notes":[],"questions":["Какое хранилище?"]}', finish_reason="STOP", provider="test", model="test")
@@ -548,6 +550,7 @@ def test_process_clarification_is_a_persisted_conversation_turn(repository):
 
 def test_questions_before_graph_and_after_tlc_block_code_until_answered(repository):
     import json
+
     from agent.analyst.models import ClarificationQuestion, QuestionCategory
     from agent.analyst.specification_builder import MockSpecificationBuilder
     from api.app import create_app
@@ -563,8 +566,8 @@ def test_questions_before_graph_and_after_tlc_block_code_until_answered(reposito
                     return AnalystResponse(message="Перед кодом уточним формат.", is_complete=False, clarification_questions=[ClarificationQuestion(category=QuestionCategory.SOURCES, question="Какой формат файла?")])
                 return AnalystResponse(message="Детали согласованы.", is_complete=True)
             if messages[-1].content == "Обработай файл":
-                return AnalystResponse(message="Уточним процесс.", is_complete=False, process_graph=graph, clarification_questions=[ClarificationQuestion(category=QuestionCategory.BUSINESS_RULES, question="Что делать при ошибке?")])
-            return AnalystResponse(message="План готов.", is_complete=True, process_graph=graph)
+                return AnalystResponse(message="Уточним процесс.", is_complete=False, process_graph=graph, formal_model=build_process_model(ProcessGraph.model_validate(graph)), clarification_questions=[ClarificationQuestion(category=QuestionCategory.BUSINESS_RULES, question="Что делать при ошибке?")])
+            return AnalystResponse(message="План готов.", is_complete=True, process_graph=graph, formal_model=build_process_model(ProcessGraph.model_validate(graph)))
     code_model = CodeModel()
     with TestClient(create_app(auth_required=False, repository=repository, analyst_client=ClarifyingModel(), builder=MockSpecificationBuilder(), generation_client=code_model)) as client:
         pid = client.post("/api/v1/projects", json={"name": "two stages"}).json()["id"]
@@ -597,8 +600,8 @@ def test_delegated_example_moves_past_repeated_questions(repository):
                 self.calls += 1
                 if self.calls == 1:
                     return AnalystResponse(message=old_question, is_complete=False)
-                return AnalystResponse(message="Возьму локальный CSV; правило amount > 100.", is_complete=True, process_graph=graph)
-            return AnalystResponse(message="План готов.", is_complete=True, process_graph=graph)
+                return AnalystResponse(message="Возьму локальный CSV; правило amount > 100.", is_complete=True, process_graph=graph, formal_model=build_process_model(ProcessGraph.model_validate(graph)))
+            return AnalystResponse(message="План готов.", is_complete=True, process_graph=graph, formal_model=build_process_model(ProcessGraph.model_validate(graph)))
     model = DelegatingModel()
     with TestClient(create_app(auth_required=False, repository=repository, analyst_client=model, builder=MockSpecificationBuilder(), generation_client=CodeModel())) as client:
         pid = client.post("/api/v1/projects", json={"name": "delegated example"}).json()["id"]

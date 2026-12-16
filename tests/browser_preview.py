@@ -11,6 +11,8 @@ import psycopg
 import uvicorn
 from agent.analyst.models import AnalystResponse, Role
 from agent.analyst.specification_builder import MockSpecificationBuilder
+from agent.process_graph import ProcessGraph
+from agent.process_verification import build_process_model
 from api.app import create_app
 from pipeline_generator.storage import PostgresRepository
 from psycopg import sql
@@ -55,6 +57,14 @@ builder = QABuilder()
 
 class QAAnalyst(Model):
     def generate_response(self, messages, **kwargs):
+        if "отдельный этап после TLC" in kwargs.get("system_instruction", ""):
+            return AnalystResponse(message="Требования полны.", is_complete=True)
+        if "тест процесса" in messages[-1].content.lower():
+            graph = {"states": ["Начало", "Конец"], "transitions": [{"source": "Начало", "target": "Конец"}]}
+            formal = build_process_model(ProcessGraph.model_validate(graph))
+            if "инвариант" in messages[-1].content.lower():
+                formal["properties"].append({"id": "NeverEnd", "type": "invariant", "expression": {"not": [{"eq": [{"var": "stage"}, "S2"]}]}})
+            return AnalystResponse(message="Схема процесса готова.", is_complete=True, process_graph=graph, formal_model=formal)
         if "ошибка" in messages[-1].content.lower():
             raise RuntimeError("QA provider failure")
         if any(

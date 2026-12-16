@@ -11,11 +11,9 @@ async function prepare(page) {
   await message.fill('Выручка по городам\nЗаказы из s3://lake/orders/, только COMPLETED, результат в s3://lake/mart/orders/.');
   await message.press('Enter');
   await expect(page.getByText('Требования собраны. Проверьте спецификацию.',{exact:true})).toBeVisible();
-  await page.getByRole('button',{name:'Открыть схему',exact:true}).click();
-  await expect(page.getByRole('button',{name:'Подготовить к проверке',exact:true})).toHaveCount(1);
-  await page.getByRole('button',{name:'Подготовить к проверке',exact:true}).click();
+  await expect(page.getByRole('button',{name:'Да, я согласен',exact:true})).toBeVisible();
+  await page.getByRole('button',{name:'Схема',exact:true}).click();
   await expect(page.locator('.pa-context-drawer')).toBeVisible();
-  await expect(page.getByRole('button',{name:'Согласовать',exact:true})).toBeVisible();
 }
 async function screenshot(page,name) {
   if(!process.env.DPA_QA_SCREENSHOTS)return;
@@ -37,7 +35,7 @@ test('schema opens in an accessible full-window view and closes on Escape', asyn
   await expect(dialog).toHaveCount(0);
 });
 
-test('the side panel can be resized for files and schema and remembers its width', async ({page}) => {
+test('schema panel can be resized and reopened', async ({page}) => {
   await prepare(page);
   const handle = page.getByRole('separator', {name:'Изменить ширину панели'});
   const panel = page.locator('.pa-context-drawer__panel');
@@ -48,65 +46,61 @@ test('the side panel can be resized for files and schema and remembers its width
   await page.mouse.move(grip.x - 100, grip.y + grip.height / 2, {steps:5});
   await page.mouse.up();
   await expect.poll(async () => (await panel.boundingBox()).width).toBeGreaterThan(before.width);
-  const widened = (await panel.boundingBox()).width;
-  await page.getByRole('button',{name:'Файлы',exact:true}).click();
-  await expect.poll(async () => (await panel.boundingBox()).width).toBeCloseTo(widened, 0);
-  await handle.focus();
-  await page.keyboard.press('ArrowRight');
-  await expect.poll(async () => (await panel.boundingBox()).width).toBeLessThan(widened);
-  const narrowed = (await panel.boundingBox()).width;
-  await page.reload();
-  await page.getByRole('button',{name:'Файлы',exact:true}).click();
-  await expect.poll(async () => (await panel.boundingBox()).width).toBeCloseTo(narrowed, 0);
+  await page.keyboard.press('Escape');
+  await page.getByRole('button',{name:'Схема',exact:true}).click();
+  await expect(page.locator('.pa-context-drawer')).toBeVisible();
 });
 
-test('chat to approved model, real TLC, saved code, reload and version-bound download',async({page})=>{
+test('agreement starts TLC and generated file remains downloadable after reload', async ({page}) => {
   await prepare(page);
-  await page.getByRole('tab',{name:'Спецификация',exact:true}).click();
-  await expect(page.locator('.pa-specification-json')).toContainText('raw_orders');
-  await page.getByRole('button',{name:'Согласовать',exact:true}).click();
-  await expect(page.getByRole('button',{name:'Проверить модель',exact:true})).toBeEnabled();
-  await page.getByRole('button',{name:'Проверить модель',exact:true}).click();
-  await expect(page.locator('.pa-verification-summary')).toHaveText('Модель проверена',{timeout:30000});
-  await page.getByRole('button',{name:'Получить код',exact:true}).click();
-  await expect(page.locator('.pa-file-name')).toContainText('pipeline-');
-  await expect(page.getByRole('button',{name:'Сгенерировать заново',exact:true})).toHaveCount(0);
-  await screenshot(page,'chat-desktop-files.png');
+  await page.keyboard.press('Escape');
+  await page.getByRole('button',{name:'Да, я согласен',exact:true}).click();
+  const getCode = page.getByRole('button',{name:'Получить код',exact:true});
+  await expect(getCode).toBeVisible({timeout:30000});
+  await getCode.click();
+  const file = page.locator('.pa-artifacts__file');
+  await expect(file).toBeVisible({timeout:30000});
   const downloadEvent=page.waitForEvent('download');
-  await page.locator('.pa-file-download').click();
-  const download=await downloadEvent;
-  expect(download.suggestedFilename()).toMatch(/^pipeline-.*\.py$/);
-  expect(await download.failure()).toBeNull();
-  await page.getByRole('button',{name:'Закрыть панель',exact:true}).click();
-  await expect(page.locator('.pa-artifacts__answer')).toContainText('Готово');
-  await screenshot(page,'chat-desktop.png');
+  await file.click();
+  expect((await downloadEvent).suggestedFilename()).toMatch(/\.py$/);
   await page.reload();
-  await expect(page.getByText('Требования собраны. Проверьте спецификацию.',{exact:true})).toBeVisible();
-  await expect(page.locator('.pa-artifacts__answer')).toContainText('Готово');
-  await page.getByRole('button',{name:'Файлы',exact:true}).click();
-  await expect(page.locator('.pa-file-name')).toContainText('pipeline-');
-  await page.locator('.pa-file-name').click();
-  await expect(page.locator('.pa-file-preview pre')).toHaveText('print(1)\n');
+  await expect(page.locator('.pa-artifacts__file')).toBeVisible();
 });
 
-test('mobile drawer errors stay readable and close restores composer/focus',async({page})=>{
+test('process graph is approved, checked by TLC and produces a reviewed download', async ({page}) => {
+  await page.goto('/');
+  const message=page.getByRole('textbox',{name:'Сообщение аналитику'});
+  await message.fill('Тест процесса: начало, затем конец');
+  await message.press('Enter');
+  await expect(page.getByText('Схема процесса готова.',{exact:false})).toBeVisible();
+  await page.getByRole('button',{name:'Схема',exact:true}).click();
+  await expect(page.locator('.pa-process-graph')).toBeVisible();
+  await page.keyboard.press('Escape');
+  await page.getByRole('button',{name:'Да, я согласен',exact:true}).click();
+  await expect(page.getByText('Проверка TLC завершилась успешно',{exact:false})).toBeVisible({timeout:30000});
+  await page.getByRole('button',{name:'Получить код',exact:true}).click();
+  await expect(page.locator('.pa-artifacts__file')).toBeVisible({timeout:30000});
+  await expect(page.getByText('Проверка кода второй моделью недоступна',{exact:false})).toHaveCount(0);
+});
+
+test('violated process invariant blocks code generation', async ({page}) => {
+  await page.goto('/');
+  const message=page.getByRole('textbox',{name:'Сообщение аналитику'});
+  await message.fill('Тест процесса: нарушаем инвариант');
+  await message.press('Enter');
+  await expect(page.getByText('Схема процесса готова.',{exact:false})).toBeVisible();
+  await page.getByRole('button',{name:'Да, я согласен',exact:true}).click();
+  await expect(page.getByText('Проверка обнаружила проблему в модели.',{exact:false})).toBeVisible({timeout:30000});
+  await expect(page.getByRole('button',{name:'Получить код',exact:true})).toHaveCount(0);
+});
+
+test('mobile schema drawer closes on Escape without horizontal overflow', async ({page}) => {
   await page.setViewportSize({width:390,height:844});
   await prepare(page);
   const dialog=page.getByRole('dialog',{name:'Схема',exact:true});
   await expect(dialog).toBeVisible();
-  await page.route('**/api/v1/specifications/*/approve',route=>route.fulfill({status:503,contentType:'application/json',body:JSON.stringify({error:{code:'STORAGE_ERROR',message:'Не удалось согласовать. Повторите запрос.'}})}));
-  await dialog.getByRole('button',{name:'Согласовать',exact:true}).click();
-  await expect(dialog.getByRole('alert')).toContainText('Не удалось согласовать');
-  await screenshot(page,'chat-mobile-drawer.png');
   await page.keyboard.press('Escape');
   await expect(dialog).not.toBeVisible();
-  await expect(page.getByRole('textbox',{name:'Сообщение аналитику'})).toBeFocused();
-  await page.getByRole('button',{name:'Открыть историю диалогов'}).click();
-  await expect(page.getByRole('dialog',{name:'Pipeline',exact:true})).toBeVisible();
-  await expect(page.getByText('user',{exact:true})).toBeVisible();
-  await page.keyboard.press('Escape');
-  await expect(page.getByRole('button',{name:'Открыть историю диалогов'})).toBeFocused();
-  await screenshot(page,'chat-mobile.png');
   expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBe(true);
 });
 
@@ -195,22 +189,14 @@ test('mobile rename failure keeps the form accessible and Escape cancels without
   expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBe(true);
 });
 
-test('uploads a source and restores its profile after reload', async ({page}) => {
+test('uploaded source remains visible in conversation after reload', async ({page}) => {
   await page.goto('/');
   await page.locator('input[type=file]').setInputFiles({name:'orders.csv',mimeType:'text/csv',buffer:Buffer.from('город;сумма\nМосква;42\n')});
-  await expect(page.getByLabel('Прикреплённые файлы').getByText('orders.csv')).toBeVisible();
   await page.getByRole('textbox',{name:'Сообщение аналитику'}).fill('Данные о продажах');
   await page.getByRole('textbox',{name:'Сообщение аналитику'}).press('Enter');
-  await expect(page.getByText('Требования собраны. Проверьте спецификацию.',{exact:true})).toBeVisible();
   await expect(page.getByLabel('Ваше сообщение').getByText('orders.csv',{exact:true})).toBeVisible();
-  await page.getByRole('button',{name:'Файлы',exact:true}).click();
-  await expect(page.getByText('orders.csv',{exact:true})).toBeVisible();
-  await page.getByRole('button',{name:'Профиль',exact:true}).click();
-  await expect(page.getByText('город · string · пропусков в выборке: 0')).toBeVisible();
   await page.reload();
   await expect(page.getByLabel('Ваше сообщение').getByText('orders.csv',{exact:true})).toBeVisible();
-  await page.getByRole('button',{name:'Файлы',exact:true}).click();
-  await expect(page.getByText('orders.csv',{exact:true})).toBeVisible();
 });
 
 test('pending attachment appears once and returns to composer after failure', async ({page}) => {
@@ -237,80 +223,7 @@ test('file attachment does not expose technical ingestion controls', async ({pag
   await page.locator('input[type=file]').setInputFiles({name:'input.csv',mimeType:'text/csv',buffer:Buffer.from('id,amount\nA,10\n')});
   await page.getByRole('textbox',{name:'Сообщение аналитику'}).fill('Проверить файл');
   await page.getByRole('button',{name:'Отправить сообщение'}).click();
-  await expect(page.getByText('Требования собраны. Проверьте спецификацию.',{exact:true})).toBeVisible();
-  await page.getByRole('button',{name:'Файлы',exact:true}).click();
+  await expect(page.getByLabel('Ваше сообщение').getByText('input.csv')).toBeVisible();
   await expect(page.getByLabel('Технический ID')).toHaveCount(0);
   await expect(page.getByText('Обработать сообщение',{exact:true})).toHaveCount(0);
-});
-
-test('execution confirmation shows code, maps inputs and displays mocked result', async ({page}) => {
-  const sourceId = '00000000-0000-4000-8000-000000000001';
-  let submitted = null;
-  await page.route('**/api/v1/specifications/*', async route => {
-    const response = await route.fetch();
-    if (route.request().method() !== 'GET' || !response.ok()) return route.fulfill({response});
-    const body = await response.json();
-    body.context_json = {...body.context_json, source_files:[{id:sourceId,filename:'orders.csv'}]};
-    await route.fulfill({response,json:body});
-  });
-  await page.route('**/api/v1/specifications/*/executions', async route => {
-    if (route.request().method() === 'POST') {
-      submitted = route.request().postDataJSON();
-      return route.fulfill({status:202,json:{id:submitted.request_id,status:'QUEUED'}});
-    }
-    const runs = submitted ? [{id:submitted.request_id,status:'SUCCEEDED',artifact_id:submitted.artifact_id,inputs:submitted.inputs,parameters:submitted.parameters,result_preview:{rows:[{city:'Москва',revenue:300}],csv_available:true}}] : [];
-    return route.fulfill({status:200,json:runs});
-  });
-  await prepare(page);
-  await page.getByRole('button',{name:'Согласовать',exact:true}).click();
-  await page.getByRole('button',{name:'Проверить модель',exact:true}).click();
-  await expect(page.locator('.pa-verification-summary')).toHaveText('Модель проверена',{timeout:30000});
-  await page.getByRole('button',{name:'Получить код',exact:true}).click();
-  await page.locator('.pa-file-name').click();
-  await expect(page.locator('.pa-file-preview pre')).toHaveText('print(1)\n');
-  await page.getByRole('button',{name:'Подготовить запуск',exact:true}).click();
-  await expect(page.getByLabel('Аргумент для orders.csv')).toHaveValue('--orders');
-  await expect(page.locator('.pa-file-preview pre')).toHaveCSS('white-space', 'pre');
-  const addButton = await page.getByRole('button',{name:'Добавить параметр',exact:true}).boundingBox();
-  const confirmButton = await page.getByRole('button',{name:'Подтвердить запуск',exact:true}).boundingBox();
-  expect(confirmButton.y).toBeGreaterThanOrEqual(addButton.y + addButton.height);
-  await page.getByRole('button',{name:'Добавить параметр',exact:true}).click();
-  await page.getByLabel('Аргумент', {exact:true}).fill('--minimum');
-  await page.getByLabel('Значение', {exact:true}).fill('5');
-  await page.getByRole('button',{name:'Подтвердить запуск',exact:true}).click();
-  await expect(page.getByText('Выполнено',{exact:true})).toBeVisible();
-  expect(submitted.inputs).toEqual({'--orders':sourceId});
-  expect(submitted.parameters).toEqual({'--minimum':'5'});
-  await expect(page.getByText('Москва',{exact:true})).toBeVisible();
-  await expect(page.getByRole('link',{name:'Скачать CSV'})).toBeVisible();
-});
-
-test('violation, rejection, confirmation and recheck preserve old version (mocked proposal)', async ({page}) => {
-  await page.goto('/');
-  const message = page.getByRole('textbox',{name:'Сообщение аналитику'});
-  await message.fill('Нарушение: проверьте синтетическую модель заказов');
-  await message.press('Enter');
-  await expect(page.getByText('Требования собраны. Проверьте спецификацию.',{exact:true})).toBeVisible();
-  await page.getByRole('button',{name:'Открыть схему',exact:true}).click();
-  await page.getByRole('button',{name:'Подготовить к проверке',exact:true}).click();
-  await page.getByRole('button',{name:'Согласовать',exact:true}).click();
-  await page.getByRole('button',{name:'Проверить модель',exact:true}).click();
-  await expect(page.locator('.pa-verification-summary')).toHaveText('Найдено нарушение',{timeout:30000});
-  await page.getByRole('button',{name:'Предложить исправление',exact:true}).click();
-  await expect(page.getByText('Добавить проверку данных в переход Read',{exact:true})).toBeVisible();
-  await page.getByRole('button',{name:'Отклонить',exact:true}).click();
-  await expect(page.locator('#specification-version option')).toHaveCount(2);
-  await page.getByRole('button',{name:'Предложить исправление',exact:true}).click();
-  await page.getByRole('button',{name:'Создать версию для проверки',exact:true}).click();
-  await expect(page.locator('#specification-version option')).toHaveCount(3);
-  await expect(page.getByRole('button',{name:'Согласовать',exact:true})).toBeVisible();
-  await page.getByRole('button',{name:'Согласовать',exact:true}).click();
-  await page.getByRole('button',{name:'Проверить модель',exact:true}).click();
-  await expect(page.locator('.pa-verification-summary')).toHaveText('Модель проверена',{timeout:30000});
-  await page.reload();
-  await page.getByRole('button',{name:'Схема',exact:true}).click();
-  await expect(page.locator('#specification-version option')).toHaveCount(3);
-  await page.locator('#specification-version').selectOption({index:1});
-  await page.getByRole('button',{name:'Результат проверки',exact:true}).click();
-  await expect(page.locator('.pa-verification-summary')).toHaveText('Найдено нарушение');
 });

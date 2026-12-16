@@ -56,6 +56,9 @@ def test_pdf_attachment_reaches_vision_then_analyst():
 
 
 def test_process_pdf_produces_graph_in_same_chat(monkeypatch):
+    from agent.process_graph import ProcessGraph
+    from agent.process_verification import build_process_model
+
     repository, analyst = Mock(), Mock()
     repository.begin_dialogue.return_value = (uuid4(), {})
     repository.selected_source_files.return_value = []
@@ -68,7 +71,10 @@ def test_process_pdf_produces_graph_in_same_chat(monkeypatch):
             {"source": "Загрузка", "target": "Конец"},
         ]},
     )
-    monkeypatch.setattr("agent.process_verification.verify_process", lambda graph: {"status": "PROPERTY_HOLDS", "engine": "TLC"})
+    graph = analyst.generate_response.return_value.process_graph
+    analyst.generate_response.return_value.formal_model = build_process_model(ProcessGraph.model_validate(graph))
+    checker = Mock(return_value={"status": "PROPERTY_HOLDS", "engine": "TLC"})
+    monkeypatch.setattr("agent.process_verification.verify_formal_model", checker)
     project_id = uuid4()
     with TestClient(create_app(auth_required=False, repository=repository, analyst_client=analyst, builder=Mock())) as client:
         response = client.post(
@@ -79,7 +85,8 @@ def test_process_pdf_produces_graph_in_same_chat(monkeypatch):
     assert response.status_code == 200
     assert response.json()["response"]["process_graph"]["states"][0] == "Проверка"
     assert repository.commit_dialogue.call_args.args[0] == project_id
-    assert repository.commit_dialogue.call_args.args[2]["process_verification"]["status"] == "PROPERTY_HOLDS"
+    assert repository.commit_dialogue.call_args.args[2]["process_verification"] is None
+    checker.assert_not_called()
 
 
 def test_invalid_document_is_rejected():
