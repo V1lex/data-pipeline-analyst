@@ -52,9 +52,10 @@ def _requests_process_graph_change(content: str) -> bool:
     return bool(
         re.search(
             r"\b(?:добав\w*|убер\w*|убрать|удал\w*|исключ\w*|избавь\w*|измен\w*|"
-            r"замен\w*|поменяй|переделай|перенес\w*|переимен\w*|исправ\w*|сделай|пусть)\b",
+            r"замен\w*|поменяй|переделай|перестрой|перенес\w*|переимен\w*|перевед\w*|исправ\w*)\b",
             text,
         )
+        or re.search(r"\b(?:сделай|пусть)\b.{0,60}\b(?:схем\w*|граф\w*|переход\w*|ветв\w*|шаг\w*)\b", text)
     )
 
 
@@ -448,11 +449,15 @@ class AnalystWorkflow:
                     content.lower().replace("ё", "е"),
                 )
             )
+            session.process_mode = process_context
             if process_context:
                 from compiler.formal_check.src.models.input import Input
 
                 session.system_instruction += (
-                    "\nПри описании процесса верни process_graph и полный formal_model. "
+                    "\nОписание процесса с условиями и событиями представь как process_graph, "
+                    "а не как табличный pipeline draft. Не добавляй вымышленные источники, "
+                    "операции чтения и записи вместо шагов и ветвлений процесса. "
+                    "При описании процесса верни process_graph и полный formal_model. "
                     "formal_model должен соответствовать этой JSON-схеме formal_check: "
                     + json.dumps(Input.model_json_schema(), ensure_ascii=False)
                 )
@@ -467,6 +472,10 @@ class AnalystWorkflow:
                     " что схема обновлена, если обе возвращённые модели фактически не содержат этих изменений."
                     " Если запрос не меняет схему, верни обе модели без изменений. При нехватке данных задай"
                     " вопрос и не утверждай, что правки внесены."
+                    " При переводе названий сохрани шаги, переходы, условия и формальную семантику; "
+                    "идентификаторы и значения в formal_model не нужно переводить. "
+                    "Если просят исправить только расположение линий, объясни, что это отображение, "
+                    "и не меняй смысл графа или свойства."
                 )
             if documents:
                 from agent.chat_documents import extract_documents
@@ -513,12 +522,30 @@ class AnalystWorkflow:
             if delegated and _same_answer_as_before(response, previous_history):
                 instruction = session.system_instruction
                 session = AnalystSession.restore(before, llm_client=self.client)
+                session.process_mode = process_context
                 session.system_instruction = instruction + (
                     "\nПредыдущий ответ повторил старые вопросы и не выполнил просьбу. "
                     "Выбери демонстрационные значения сам и опиши их; не меняй заданные условия."
                 )
                 response = session.send_message(content_for_model)
                 capture_agent_response("delegated_choice_retry", response)
+            if (
+                delegated
+                and snapshot.get("process_approved")
+                and (snapshot.get("process_verification") or {}).get("status") == "PROPERTY_HOLDS"
+                and _same_answer_as_before(response, previous_history)
+            ):
+                # The user authorised demo choices, but the analyst repeated its questions.
+                # Let the generator make those choices; it may still request a genuinely
+                # indispensable requirement. Do not invent the choices in this message.
+                response.message = (
+                    "Вы поручили выбрать недостающие параметры для примера. "
+                    "Нажмите «Получить код»: генератор подберёт их с учётом ваших условий."
+                )
+                response.clarification_questions = []
+                response.process_graph = snapshot["process_graph"]
+                response.formal_model = snapshot.get("formal_model")
+                session.last_response = response
             process_retry_failed = False
             if (
                 (process_context or response.process_graph is not None)
@@ -560,6 +587,7 @@ class AnalystWorkflow:
                     process_retry_failed = True
                     instruction = session.system_instruction
                     session = AnalystSession.restore(before, llm_client=self.client)
+                    session.process_mode = process_context
                     session.system_instruction = instruction + (
                         "\nПредыдущий ответ не вернул согласованные, валидные process_graph и formal_model. "
                         "Исправь ответ по этой ошибке: "
@@ -603,6 +631,7 @@ class AnalystWorkflow:
                 response.formal_model = None
             if (
                 not response.process_graph
+                and not process_context
                 and session.current_draft
                 and not session.get_completeness_report().is_complete
                 and not response.clarification_questions
@@ -922,6 +951,7 @@ class AnalystWorkflow:
             and response.clarification_questions
             and _explicitly_delegates_choices(last_user)
         ):
+            previous_questions = {q.question.strip().casefold() for q in response.clarification_questions}
             response = self.client.generate_response(
                 messages=messages,
                 system_instruction=instruction
@@ -932,6 +962,14 @@ class AnalystWorkflow:
                     "Задай вопрос только если невозможно безопасно подобрать демонстрационный вариант."
                 ),
             )
+            if (
+                isinstance(response, AnalystResponse)
+                and response.clarification_questions
+                and {q.question.strip().casefold() for q in response.clarification_questions} == previous_questions
+            ):
+                # The generator receives the full user requirements and is also able
+                # to return NEEDS_CLARIFICATION for a genuinely blocking ambiguity.
+                return None
         if not isinstance(response, AnalystResponse):
             raise PipelineError(
                 "LLM_INVALID_RESPONSE",

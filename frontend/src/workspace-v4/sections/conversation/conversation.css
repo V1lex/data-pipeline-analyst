@@ -64,6 +64,20 @@
   gap: 14px;
 }
 
+.pa-conversation__message--notice .pa-conversation__message-body {
+  padding: 12px 16px;
+  border: 1px solid var(--pa-line, #deddd6);
+  border-radius: 12px;
+  background: #f3f2ed;
+}
+.pa-conversation__notice-label {
+  display: block;
+  margin-bottom: 4px;
+  color: #77746a;
+  font-size: 12px;
+  font-weight: 600;
+}
+
 .pa-conversation__mark {
   display: flex;
   align-items: center;

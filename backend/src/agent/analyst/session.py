@@ -63,6 +63,7 @@ class AnalystSession:
         self.current_draft: dict[str, Any] = {}
         self.parameters_metadata: list[DraftParameter] = []
         self.state: SessionState = SessionState.INSUFFICIENT_DATA
+        self.process_mode = False
 
     def snapshot(self) -> dict:
         return {
@@ -130,18 +131,23 @@ class AnalystSession:
             raise
 
         # Sync current_draft from dialogue state and confirmed parameters (A04)
-        self._sync_draft_from_dialogue(response)
-        self._reconcile_parameters(response)
-        self._register_llm_suggestions(response)
-        self._apply_agreed_parameters()
-        from agent.analyst.filter_normalization import normalize_filter_conditions
+        if self.process_mode:
+            # A process graph is not a tabular data-flow specification. The model
+            # sometimes returns both, which otherwise displays an unrelated DAG.
+            response.draft = None
+        else:
+            self._sync_draft_from_dialogue(response)
+            self._reconcile_parameters(response)
+            self._register_llm_suggestions(response)
+            self._apply_agreed_parameters()
+            from agent.analyst.filter_normalization import normalize_filter_conditions
 
-        normalize_filter_conditions(self.current_draft)
-        response.draft = copy.deepcopy(self.current_draft) if self.current_draft else None
+            normalize_filter_conditions(self.current_draft)
+            response.draft = copy.deepcopy(self.current_draft) if self.current_draft else None
 
         # Programmatic completeness verification
         report = self.get_completeness_report()
-        if not report.is_complete and not response.process_graph:
+        if not self.process_mode and not report.is_complete and not response.process_graph:
             # Enforce that agent cannot complete specification if mandatory parameters are missing
             response.is_complete = False
 
