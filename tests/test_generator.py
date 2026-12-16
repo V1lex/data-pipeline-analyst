@@ -97,6 +97,16 @@ def test_judge_issues_trigger_regeneration_and_second_review():
     assert len(judge.calls) == 2
 
 
+def test_long_review_issue_is_forwarded_to_generator():
+    issue = "Проверьте обработку входного файла и результата валидации. " * 20
+    author = FakeLlm(completion(), completion(response(content="print('fixed')\n")))
+    judge = FakeLlm(review("FAIL", [issue]), review("PASS"))
+    result = PySparkGenerator(author, judge=judge, retry_delay=0).generate(context())
+    assert result.code_validation == "llm_reviewed"
+    assert issue in author.calls[1][0]
+    assert len(judge.calls) == 2
+
+
 def test_judge_failure_or_unavailability_never_issues_unreviewed_code():
     for judge_response in [review("FAIL", ["Ошибка"])]:
         author = FakeLlm(completion())

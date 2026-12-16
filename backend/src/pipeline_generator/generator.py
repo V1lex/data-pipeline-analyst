@@ -24,7 +24,7 @@ class CodeReview(BaseModel):
 
     @model_validator(mode="after")
     def validate_issues(self):
-        if any(not issue.strip() or len(issue) > 500 for issue in self.issues):
+        if any(not issue.strip() for issue in self.issues):
             raise ValueError("Invalid review issue")
         if self.status == "FAIL" and not self.issues:
             raise ValueError("Failed review must explain why")
