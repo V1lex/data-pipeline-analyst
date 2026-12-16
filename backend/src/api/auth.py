@@ -22,6 +22,12 @@ def normal_email(value):
     return value
 
 
+def normal_password(value):
+    if not 12 <= len(value) <= 128 or not any(c.isalpha() for c in value) or not any(c.isdigit() for c in value):
+        raise ValueError("Пароль: от 12 до 128 символов, минимум одна буква и одна цифра.")
+    return value
+
+
 class RegisterRequest(BaseModel):
     name: str
     email: str
@@ -43,9 +49,7 @@ class RegisterRequest(BaseModel):
     @field_validator("password")
     @classmethod
     def valid_password(cls, value):
-        if not 12 <= len(value) <= 128 or not any(c.isalpha() for c in value) or not any(c.isdigit() for c in value):
-            raise ValueError("Пароль: от 12 до 128 символов, минимум одна буква и одна цифра.")
-        return value
+        return normal_password(value)
 
 
 class LoginRequest(BaseModel):
@@ -60,6 +64,26 @@ class RenameRequest(BaseModel):
     @classmethod
     def valid_name(cls, value):
         return RegisterRequest.valid_name(value)
+
+
+class ChangePasswordRequest(BaseModel):
+    current_password: str
+    new_password: str
+
+    @field_validator("new_password")
+    @classmethod
+    def valid_password(cls, value):
+        return normal_password(value)
+
+
+class ChangeEmailRequest(BaseModel):
+    email: str
+    current_password: str
+
+    @field_validator("email")
+    @classmethod
+    def valid_email(cls, value):
+        return normal_email(value)
 
 
 def hash_password(password, salt=None):
@@ -147,3 +171,24 @@ class Accounts:
     def rename(self, user_id, name):
         with self.repository.connect() as connection:
             return connection.execute("UPDATE users SET name=%s WHERE id=%s RETURNING id,email,name", (name, user_id)).fetchone()
+
+    def change_password(self, user_id, current_password, new_password):
+        with self.repository.connect() as connection:
+            user = connection.execute("SELECT password_hash FROM users WHERE id=%s", (user_id,)).fetchone()
+            if user is None or not verify_password(current_password, user["password_hash"]):
+                raise HTTPException(401, "Неверный текущий пароль.")
+            connection.execute("UPDATE users SET password_hash=%s WHERE id=%s", (hash_password(new_password), user_id))
+            connection.execute("DELETE FROM user_sessions WHERE user_id=%s", (user_id,))
+
+    def change_email(self, user_id, current_password, email):
+        try:
+            with self.repository.connect() as connection:
+                user = connection.execute("SELECT password_hash FROM users WHERE id=%s", (user_id,)).fetchone()
+                if user is None or not verify_password(current_password, user["password_hash"]):
+                    raise HTTPException(401, "Неверный пароль.")
+                return connection.execute(
+                    "UPDATE users SET email=%s WHERE id=%s RETURNING id,email,name",
+                    (email, user_id),
+                ).fetchone()
+        except psycopg.errors.UniqueViolation:
+            raise HTTPException(409, "Аккаунт с такой почтой уже существует.") from None
