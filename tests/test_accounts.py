@@ -75,3 +75,39 @@ def test_login_rate_limit(repository):
         for _ in range(10):
             assert client.post('/api/v1/auth/login', json={"email": "a@example.com", "password": "wrong"}).status_code == 401
         assert client.post('/api/v1/auth/login', json={"email": "a@example.com", "password": "wrong"}).status_code == 429
+
+
+def test_change_password_rehashes_and_revokes_other_sessions(repository):
+    from api.app import create_app
+
+    with TestClient(create_app(repository=repository)) as first, TestClient(create_app(repository=repository)) as second:
+        assert first.post('/api/v1/auth/register', json={"name": "Анна", "email": "anna@example.com", "password": "MySecretPass12"}).status_code == 201
+        assert second.post('/api/v1/auth/login', json={"email": "anna@example.com", "password": "MySecretPass12"}).status_code == 200
+        assert first.patch('/api/v1/auth/password', json={"current_password": "wrong-password-1", "new_password": "NewSecretPass34"}).status_code == 401
+        assert first.patch('/api/v1/auth/password', json={"current_password": "MySecretPass12", "new_password": "short"}).status_code == 422
+        assert first.patch('/api/v1/auth/password', json={"current_password": "MySecretPass12", "new_password": "NewSecretPass34"}).status_code == 200
+        assert first.get('/api/v1/auth/me').status_code == 200
+        assert second.get('/api/v1/auth/me').status_code == 401
+        assert second.post('/api/v1/auth/login', json={"email": "anna@example.com", "password": "MySecretPass12"}).status_code == 401
+        assert second.post('/api/v1/auth/login', json={"email": "anna@example.com", "password": "NewSecretPass34"}).status_code == 200
+        with repository.connect() as connection:
+            stored = connection.execute("SELECT password_hash FROM users WHERE email=%s", ("anna@example.com",)).fetchone()["password_hash"]
+        assert "NewSecretPass34" not in stored and stored.startswith("scrypt$")
+
+
+def test_change_email_requires_password_and_unique_address(repository):
+    from api.app import create_app
+
+    with TestClient(create_app(repository=repository)) as first, TestClient(create_app(repository=repository)) as second:
+        assert first.post('/api/v1/auth/register', json={"name": "Анна", "email": "anna@example.com", "password": "MySecretPass12"}).status_code == 201
+        assert second.post('/api/v1/auth/register', json={"name": "Борис", "email": "boris@example.com", "password": "AnotherPass12"}).status_code == 201
+        assert first.patch('/api/v1/auth/email', json={"email": "new@example.com", "current_password": "wrong-password-1"}).status_code == 401
+        assert first.patch('/api/v1/auth/email', json={"email": "not-mail", "current_password": "MySecretPass12"}).status_code == 422
+        assert first.patch('/api/v1/auth/email', json={"email": "boris@example.com", "current_password": "MySecretPass12"}).status_code == 409
+        assert first.get('/api/v1/auth/me').json()["email"] == "anna@example.com"
+        response = first.patch('/api/v1/auth/email', json={"email": " NEW@Example.COM ", "current_password": "MySecretPass12"})
+        assert response.status_code == 200 and response.json()["email"] == "new@example.com"
+        assert first.get('/api/v1/auth/me').json()["email"] == "new@example.com"
+        assert second.post('/api/v1/auth/login', json={"email": "anna@example.com", "password": "MySecretPass12"}).status_code == 401
+        assert first.post('/api/v1/auth/logout').status_code == 200
+        assert first.post('/api/v1/auth/login', json={"email": "new@example.com", "password": "MySecretPass12"}).status_code == 200
