@@ -3,7 +3,7 @@ import { request, errorText } from '../api/client.js';
 import { Icon } from './icons.jsx';
 import './account.css';
 
-const unavailable = 'Восстановление и смена пароля пока недоступны. Попробуйте вспомнить пароль или создайте новый аккаунт.';
+const unavailable = 'Восстановление пароля пока недоступно. Если пароль забыт, создайте новый аккаунт.';
 
 function useAnimatedDialog(onClose) {
   const ref = useRef(null);
@@ -94,15 +94,39 @@ export function SignIn({ onSignedIn }) {
 
 export function AccountSettings({ user, onClose, onUpdated, onLogout, onSignedOut }) {
   const [name, setName] = useState(user.name);
+  const [panel, setPanel] = useState(null);
+  const [currentPassword, setCurrentPassword] = useState('');
+  const [newEmail, setNewEmail] = useState(user.email);
+  const [newPassword, setNewPassword] = useState('');
   const [notice, setNotice] = useState('');
-  const [passwordNotice, setPasswordNotice] = useState(false);
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
   const dialog = useAnimatedDialog(onClose);
+  function openPanel(next) {
+    setPanel(panel === next ? null : next);
+    setCurrentPassword(''); setNewPassword(''); setNewEmail(user.email); setError(''); setNotice('');
+  }
   async function save(event) {
     event.preventDefault(); setError(''); setNotice(''); setBusy(true);
     try { onUpdated(await request('/auth/me', { method: 'PATCH', body: { name } })); setNotice('Имя сохранено.'); }
     catch (failure) { setError(errorText(failure)); }
+    finally { setBusy(false); }
+  }
+  async function saveEmail(event) {
+    event.preventDefault(); setError(''); setNotice(''); setBusy(true);
+    try {
+      onUpdated(await request('/auth/email', { method: 'PATCH', body: { email: newEmail, current_password: currentPassword } }));
+      setPanel(null); setCurrentPassword(''); setNotice('Почта сохранена.');
+    } catch (failure) { setError(errorText(failure)); }
+    finally { setBusy(false); }
+  }
+  async function savePassword(event) {
+    event.preventDefault(); setError(''); setNotice(''); setBusy(true);
+    try {
+      await request('/auth/password', { method: 'PATCH', body: { current_password: currentPassword, new_password: newPassword } });
+      setPanel(null); setCurrentPassword(''); setNewPassword('');
+      setNotice('Пароль изменён. Остальные сессии завершены.');
+    } catch (failure) { setError(errorText(failure)); }
     finally { setBusy(false); }
   }
   return <dialog ref={dialog.ref} className={`pa-account-dialog${dialog.closing ? ' is-closing' : ''}`} aria-labelledby="account-title" onClose={onClose} onCancel={event => { event.preventDefault(); event.stopPropagation(); dialog.close(); }}>
@@ -112,7 +136,19 @@ export function AccountSettings({ user, onClose, onUpdated, onLogout, onSignedOu
       <label>Отображаемое имя<input value={name} onChange={e => setName(e.target.value)} maxLength={80} required/></label>
       <button className="pa-account-primary" type="submit" disabled={busy || !name.trim() || name.trim() === user.name}>Сохранить имя</button>
     </form>
-    <button className="pa-account-setting" type="button" onClick={() => { setError(''); setNotice(''); setPasswordNotice(true); }}>Изменить пароль <span aria-hidden="true">›</span></button>
+    <button className="pa-account-setting" type="button" aria-expanded={panel === 'email'} onClick={() => openPanel('email')}>Изменить почту <span aria-hidden="true">›</span></button>
+    {panel === 'email' && <form className="pa-account-form pa-account-inline-form" onSubmit={saveEmail}>
+      <label>Новая почта<input type="email" autoComplete="email" value={newEmail} onChange={e => setNewEmail(e.target.value)} required maxLength={254}/></label>
+      <label>Текущий пароль<input type="password" autoComplete="current-password" value={currentPassword} onChange={e => setCurrentPassword(e.target.value)} required maxLength={128}/></label>
+      <button className="pa-account-primary" type="submit" disabled={busy || !newEmail.trim() || newEmail.trim().toLowerCase() === user.email}>{busy ? 'Сохраняем…' : 'Сохранить почту'}</button>
+    </form>}
+    <button className="pa-account-setting" type="button" aria-expanded={panel === 'password'} onClick={() => openPanel('password')}>Изменить пароль <span aria-hidden="true">›</span></button>
+    {panel === 'password' && <form className="pa-account-form pa-account-inline-form" onSubmit={savePassword}>
+      <label>Текущий пароль<input type="password" autoComplete="current-password" value={currentPassword} onChange={e => setCurrentPassword(e.target.value)} required maxLength={128}/></label>
+      <label>Новый пароль<input type="password" autoComplete="new-password" value={newPassword} onChange={e => setNewPassword(e.target.value)} required minLength={12} maxLength={128}/></label>
+      <p className="pa-account-hint">Не менее 12 символов: хотя бы одна буква и одна цифра.</p>
+      <button className="pa-account-primary" type="submit" disabled={busy || newPassword.length < 12}>{busy ? 'Сохраняем…' : 'Изменить пароль'}</button>
+    </form>}
     {notice && <p className="pa-account-notice" role="status">{notice}</p>}
     {error && <p className="pa-account-error" role="alert">{error}</p>}
     <button className="pa-account-setting pa-account-logout" type="button" onClick={async () => {
@@ -123,6 +159,5 @@ export function AccountSettings({ user, onClose, onUpdated, onLogout, onSignedOu
         window.setTimeout(onSignedOut, reduced ? 0 : 160);
       } catch (failure) { setError(errorText(failure)); }
     }}>Выйти из аккаунта</button>
-    {passwordNotice && <NoticeDialog title="Смена пароля недоступна" onClose={() => setPasswordNotice(false)}/>}
   </dialog>;
 }
