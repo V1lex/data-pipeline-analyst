@@ -5,7 +5,7 @@ from agent.analyst.models import AnalystResponse, ClarificationQuestion, Questio
 from agent.analyst.session import AnalystSession
 from agent.process_graph import ProcessGraph
 from agent.process_verification import build_process_model
-from agent.workflow import AnalystWorkflow, _requests_process_graph_change
+from agent.workflow import AnalystWorkflow, _demo_suggestions, _requests_process_graph_change
 from pipeline_generator.models import GeneratedCode
 
 
@@ -101,3 +101,94 @@ def test_rename_saves_model_and_requires_new_approval():
     assert saved["process_graph"]["states"][0] == "Старт"
     assert saved["formal_model"] == formal
     assert not saved["process_approved"] and saved["process_verification"] is None
+
+
+def test_delegated_demo_suggestions_do_not_require_confirmation():
+    graph, formal = graph_and_model()
+    repo, client = Mock(), Mock()
+    repo.begin_dialogue.return_value = (uuid4(), {
+        "history": [
+            {"role": "user", "content": "Сгенерируй PySpark-код по этой схеме."},
+            {"role": "model", "content": "Уточните формат файла, критерий дубликата, правила валидации и хранилище."},
+        ],
+        "process_graph": graph, "formal_model": formal,
+        "process_approved": True,
+        "process_verification": {"status": "PROPERTY_HOLDS", "run_id": str(uuid4())},
+    })
+    repo.selected_source_files.return_value = []
+    client.generate_response.return_value = AnalystResponse(
+        message="Выбраны демонстрационные допущения: CSV, salary > 100000, Parquet.",
+        is_complete=False,
+        process_graph=graph,
+        formal_model=formal,
+        clarification_questions=[
+            ClarificationQuestion(
+                step_id="validation_step", field_name="column_name", value="salary",
+                category=QuestionCategory.FIELDS,
+                question="Какое точное название имеет колонка с зарплатой в исходном CSV?",
+                suggestion="salary",
+            ),
+            ClarificationQuestion(
+                step_id="duplicate_check_step", field_name="dedup_key", value="filename",
+                category=QuestionCategory.BUSINESS_RULES,
+                question="Верно ли использовать имя файла как уникальный ключ для проверки дубликатов?",
+                suggestion="Да, использовать имя файла",
+            ),
+        ],
+    )
+    result = AnalystWorkflow(repo, client, Mock()).send(
+        uuid4(),
+        "Придумай сам для теста: CSV из папки uploads, зарплата больше 100000, результат в Parquet.",
+    )
+    response = result["response"]
+    assert response["clarification_questions"] == []
+    assert "salary" in response["message"]
+    assert "Да, использовать имя файла" in response["message"]
+    assert "Получить код" in response["message"]
+    saved = repo.commit_dialogue.call_args.args[2]
+    assert saved["last_response"]["clarification_questions"] == []
+    assert saved["process_approved"] and saved["process_verification"]["status"] == "PROPERTY_HOLDS"
+
+
+def test_readiness_accepts_new_confirmation_suggestions_after_delegation():
+    graph, formal = graph_and_model()
+    repo, client, generator = Mock(), Mock(), Mock()
+    repo.begin_dialogue.return_value = (uuid4(), {
+        "history": [
+            {"role": "user", "content": "Придумай сам для теста: CSV, зарплата > 100000, Parquet."},
+        ],
+        "process_graph": graph, "formal_model": formal, "process_approved": True,
+        "process_verification": {"status": "PROPERTY_HOLDS", "run_id": str(uuid4())},
+    })
+    client.generate_response.side_effect = [
+        AnalystResponse(
+            message="Уточните название колонки.", is_complete=False,
+            clarification_questions=[ClarificationQuestion(
+                category=QuestionCategory.FIELDS,
+                question="Какое название у колонки с зарплатой?",
+                suggestion="salary",
+            )],
+        ),
+        AnalystResponse(
+            message="Уточните критерий дубликата.", is_complete=False,
+            clarification_questions=[ClarificationQuestion(
+                category=QuestionCategory.BUSINESS_RULES,
+                question="Использовать имя файла как ключ дубликата?",
+                suggestion="Да, использовать имя файла",
+            )],
+        ),
+    ]
+    generator.generate.return_value = GeneratedCode(
+        filename="process.py", content="print(1)\n", requirements=[], notes=[],
+        provider="test", model="test",
+    )
+    result = AnalystWorkflow(repo, client, Mock()).generate_process_code(uuid4(), generator)
+    assert result["filename"] == "process.py"
+    assert generator.generate.called
+
+
+def test_demo_suggestions_require_every_question_to_have_a_concrete_value():
+    assert _demo_suggestions([
+        ClarificationQuestion(category=QuestionCategory.GENERAL, question="Что делать с секретом?"),
+        ClarificationQuestion(category=QuestionCategory.GENERAL, question="Какой формат?", suggestion="CSV"),
+    ]) is None
